@@ -70,12 +70,26 @@ const stops: JourneyStop[] = [
     element: "dendro",
     tags: ["FastAPI", "React", "ML"],
   },
+  {
+    date: "Nov 2026",
+    title: "Champion, and a world to explore",
+    body: "Iskolar ng Bayan won Champion at the CCS NovemCode 2026 Software Exposition. Built Portfolio World, this explorable 3D portfolio, and Jeep-inoy, a live jeepney tracker and trip planner.",
+    element: "anemo",
+    tags: ["three.js", "MapLibre GL"],
+  },
+  {
+    date: "Dec 2026",
+    title: "AI for a dental clinic",
+    body: "Bitewing: a model reads panoramic X-rays and the dentist confirms every finding, running on the clinic's own computer.",
+    element: "hydro",
+    tags: ["PyTorch", "FastAPI"],
+  },
 ];
 
 export const journey: JourneyStop[] = profile.previousBackground
   ? [
       {
-        date: "Before CS",
+        date: "2024",
         title: "Where it started",
         body: profile.previousBackground,
         element: "cryo",

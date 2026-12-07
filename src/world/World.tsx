@@ -13,6 +13,7 @@ import { collidersFor, scatterPlants, scatterRocks, scatterTrees, type Collider,
 import { GltfPines, GltfRocks, Undergrowth, WindClock, type PlantSet } from "./scene/Models";
 import { FluffyTrees } from "./scene/FluffyTrees";
 import { TownProps } from "./scene/TownProps";
+import { Houses } from "./scene/structures/Townhouse";
 import { createHeightTexture } from "./scene/heightmap";
 import { Avatar } from "./scene/Avatar";
 import { Explorer } from "./scene/Explorer";
@@ -25,9 +26,9 @@ import { PostFX } from "./scene/PostFX";
 import "./scene/toonShading";
 import "./scene/atmosphere";
 import { SKY, SUN_DIR, Sky } from "./scene/Sky";
-import { Landmarks } from "./scene/structures/Landmarks";
+import { LandmarkModels, Landmarks } from "./scene/structures/Landmarks";
 import { StaticBatch } from "./scene/StaticBatch";
-import { LakeTown } from "./scene/structures/LakeTown";
+import { LakeTown, LakeTownModels } from "./scene/structures/LakeTown";
 import { Ornaments } from "./scene/structures/Ornaments";
 import { ornamentColliders } from "./ornaments";
 import { Village } from "./scene/structures/Village";
@@ -266,6 +267,9 @@ export default function World() {
             <GltfRocks items={built.rocks} shadows={q.shadows > 0} />
             <Undergrowth plants={built.plants} shadows={q.shadows > 0} />
             <TownProps shadows={q.shadows > 0} />
+            <Houses shadows={q.shadows > 0} />
+            <LandmarkModels shadows={q.shadows > 0} />
+            <LakeTownModels shadows={q.shadows > 0} />
             <Avatar shadows={q.shadows > 0} />
             {post && (
               <PostFX

@@ -10,6 +10,9 @@ import { Reviews } from "../components/Reviews";
 import { Skills } from "../components/Skills";
 import { LANDMARKS, type LandmarkId } from "../world/config";
 import { useWorld, worldStore } from "../world/store";
+import { gsap, useGSAP } from "../lib/motion";
+
+const REDUCED = "(prefers-reduced-motion: reduce)";
 
 const CONTENT: Record<LandmarkId, () => ReactNode> = {
   about: () => (
@@ -35,6 +38,29 @@ export function WorldPanel() {
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const L = LANDMARKS.find((l) => l.id === panel);
+  // Opening: the frame rises into place; every open or tab switch cascades the page in.
+  // fromTo with explicit end values: React's dev double-run can kill a tween midway, and
+  // a plain from() would then leave the panel invisible.
+  useGSAP(
+    () => {
+      if (!panel || window.matchMedia(REDUCED).matches) return;
+      const opening = !ref.current?.open; // the dialog opens in the effect after this one
+      const done = { clearProps: "transform,translate,scale,opacity" };
+      if (opening) gsap.fromTo(".gp", { y: 28, scale: 0.97, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.5, ease: "expo.out", ...done });
+      const page = body.current?.querySelector(".gp-page");
+      const items = page ? Array.from(page.querySelectorAll(":scope > * > *")).slice(0, 16) : [];
+      gsap.fromTo(items, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out", stagger: 0.05, delay: opening ? 0.12 : 0, ...done });
+    },
+    { dependencies: [panel], scope: ref },
+  );
+
+  // Closing eases the frame away before the dialog shuts.
+  const close = () => {
+    const d = ref.current;
+    const frame = d?.querySelector(".gp");
+    if (!d || !frame || window.matchMedia(REDUCED).matches) return d?.close();
+    gsap.to(frame, { y: 16, scale: 0.985, opacity: 0, duration: 0.24, ease: "power2.in", onComplete: () => d.close() });
+  };
 
   useEffect(() => {
     const d = ref.current;
@@ -53,8 +79,17 @@ export function WorldPanel() {
     const d = ref.current;
     if (!d) return;
     const onClose = () => worldStore.set({ panel: null });
+    // Esc: play the closing animation instead of shutting at once
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      close();
+    };
     d.addEventListener("close", onClose);
-    return () => d.removeEventListener("close", onClose);
+    d.addEventListener("cancel", onCancel);
+    return () => {
+      d.removeEventListener("close", onClose);
+      d.removeEventListener("cancel", onCancel);
+    };
   }, []);
 
   // ↑/↓ (or ←/→ on the horizontal phone tabs) move between landmarks
@@ -80,7 +115,7 @@ export function WorldPanel() {
               <p className="gp-place">{L.name}</p>
               <h2 id="world-panel-title">{L.section}</h2>
             </div>
-            <button type="button" className="gm-close" onClick={() => ref.current?.close()} aria-label="Close and return to the world">
+            <button type="button" className="gm-close" onClick={close} aria-label="Close and return to the world">
               <CloseIcon size={18} />
             </button>
           </header>

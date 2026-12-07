@@ -3,10 +3,10 @@ import * as THREE from "three";
 import { CITY_BRIDGE, ISLAND } from "../../config";
 import { toonRamp } from "../Vegetation";
 import { withDetail } from "./detail";
-import { MAT, archGeometry, gableFill, gableGeometry } from "./parts";
-import { Townhouse } from "./Townhouse";
+import { MAT, archGeometry } from "./parts";
 import { bannerTexture, clothMaterial } from "./Ornaments";
 import { glassMaterial } from "./ornate";
+import { ModelInstances } from "../Models";
 
 /** One swaying cloth material for every flag and banner in the town. */
 const bannerCloth = (() => {
@@ -128,21 +128,6 @@ function Walls() {
         const [x, z] = at(a, WALL_R);
         return (
           <group key={i} position={[x, 0, z]}>
-            <mesh material={wallMat} position={[0, 4.4, 0]} castShadow>
-              <cylinderGeometry args={[1.8, 2.0, 9.8, 14]} />
-            </mesh>
-            {/* corbels carrying an overhanging upper storey */}
-            {Array.from({ length: 14 }, (_, k) => {
-              const ca = (k / 14) * Math.PI * 2;
-              return (
-                <mesh key={k} material={MAT.stoneDark} position={[Math.cos(ca) * 1.95, 9.05, Math.sin(ca) * 1.95]} rotation={[0, -ca, 0]}>
-                  <boxGeometry args={[0.45, 0.5, 0.3]} />
-                </mesh>
-              );
-            })}
-            <mesh material={wallMat} position={[0, 10.5, 0]} castShadow>
-              <cylinderGeometry args={[2.3, 2.15, 2.6, 16]} />
-            </mesh>
             {Array.from({ length: 4 }, (_, k) => {
               const ca = (k / 4) * Math.PI * 2 + a;
               return (
@@ -151,28 +136,12 @@ function Walls() {
                 </mesh>
               );
             })}
-            <mesh material={MAT.gold} position={[0, 11.85, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[2.38, 0.07, 6, 28]} />
-            </mesh>
-            <mesh material={MAT.roofBlue} position={[0, 14.6, 0]} castShadow>
-              <coneGeometry args={[2.65, 5.6, 16]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 17.8, 0]}>
-              <coneGeometry args={[0.14, 1.1, 6]} />
-            </mesh>
             <Flag position={[0, 18.3, 0]} />
-            <mesh material={MAT.glass} position={[Math.cos(a) * 1.82, 6.5, Math.sin(a) * 1.82]} rotation={[0, face(a), 0]}>
+            <mesh material={MAT.glass} position={[Math.cos(a) * 1.92, 6.5, Math.sin(a) * 1.92]} rotation={[0, face(a), 0]}>
               <boxGeometry args={[0.45, 1.1, 0.08]} />
             </mesh>
-            <mesh material={MAT.glass} position={[Math.cos(a) * 1.9, 3.4, Math.sin(a) * 1.9]} rotation={[0, face(a), 0]}>
+            <mesh material={MAT.glass} position={[Math.cos(a) * 1.99, 3.4, Math.sin(a) * 1.99]} rotation={[0, face(a), 0]}>
               <boxGeometry args={[0.32, 0.8, 0.08]} />
-            </mesh>
-            {/* gilded ring under the roof and a stone band at mid-height */}
-            <mesh material={MAT.gold} position={[0, 9.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[2.1, 0.07, 6, 28]} />
-            </mesh>
-            <mesh material={MAT.stoneWarm} position={[0, 5.2, 0]}>
-              <cylinderGeometry args={[1.97, 1.97, 0.28, 14]} />
             </mesh>
           </group>
         );
@@ -181,21 +150,6 @@ function Walls() {
         const [x, z] = at(GATE + da, WALL_R);
         return (
           <group key={da} position={[x, 0, z]} rotation={[0, face(GATE), 0]}>
-            <mesh material={wallMat} position={[0, 5, 0]} castShadow>
-              <cylinderGeometry args={[1.85, 2.05, 11, 16]} />
-            </mesh>
-            <mesh material={MAT.stoneWarm} position={[0, 10.7, 0]}>
-              <cylinderGeometry args={[2.15, 1.9, 0.6, 16]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 11.05, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[2.12, 0.07, 6, 28]} />
-            </mesh>
-            <mesh material={MAT.roofRed} position={[0, 14, 0]} castShadow>
-              <coneGeometry args={[2.35, 5.6, 16]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 17.2, 0]}>
-              <coneGeometry args={[0.13, 1, 6]} />
-            </mesh>
             <Flag position={[0, 17.7, 0]} />
             <mesh material={glassMaterial()} position={[0, 7.2, 1.95]}>
               <planeGeometry args={[0.55, 1.2]} />
@@ -253,69 +207,19 @@ function GlassWindow({ w, h, ...props }: { w: number; h: number } & { position?:
  * crowned spire, with a great hall behind it. The front faces +z (toward the plaza).
  */
 function Citadel() {
-  const door = useMemo(() => archGeometry(3.2, 4.6, 0.6, 2.0), []);
-  const hallRoof = useMemo(() => gableGeometry(6, 3.8, 6.5, 0.35), []);
-  const hallFill = useMemo(() => gableFill(6, 3.8, 6.4), []);
-  const K = 4.5; // half-width of the keep
-  const merlons = Array.from({ length: 6 }, (_, i) => -K + 0.75 + i * ((K * 2 - 1.5) / 5));
+  // the keep, turrets, drum, tower, spire and hall are laketown-citadel.glb (LakeTownModels)
+  const K = 4.5;
   return (
     <group position={[0, 0, -4]}>
-      {/* stepped plinth and the keep */}
-      <mesh material={MAT.stoneDark} position={[0, 0.3, 0]} receiveShadow>
-        <boxGeometry args={[K * 2 + 1.4, 0.6, K * 2 + 1.4]} />
-      </mesh>
-      <mesh material={wallMat} position={[0, 4.1, 0]} castShadow receiveShadow>
-        <boxGeometry args={[K * 2, 7.6, K * 2]} />
-      </mesh>
-      <mesh material={MAT.stoneWarm} position={[0, 8.05, 0]}>
-        <boxGeometry args={[K * 2 + 0.5, 0.5, K * 2 + 0.5]} />
-      </mesh>
-      {/* battlements around the keep roof */}
-      {[-1, 1].flatMap((s) =>
-        merlons.flatMap((t) => [
-          <mesh key={`x${s}${t}`} material={wallMat} position={[t, 8.65, s * (K + 0.05)]}>
-            <boxGeometry args={[0.7, 0.7, 0.4]} />
-          </mesh>,
-          <mesh key={`z${s}${t}`} material={wallMat} position={[s * (K + 0.05), 8.65, t]}>
-            <boxGeometry args={[0.4, 0.7, 0.7]} />
-          </mesh>,
-        ]),
-      )}
-      {/* grand doorway, steps and windows */}
-      <mesh geometry={door} material={MAT.stone} position={[0, 0.6, K + 0.05]} castShadow />
-      <mesh material={MAT.woodDoor} position={[0, 2.2, K - 0.02]}>
-        <boxGeometry args={[2, 3.3, 0.1]} />
-      </mesh>
-      <mesh material={MAT.gold} position={[0, 4.75, K + 0.4]}>
-        <torusGeometry args={[0.5, 0.06, 6, 20]} />
-      </mesh>
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} material={MAT.stoneWarm} position={[0, i * 0.25 - 0.15, K + 1.2 + (2 - i) * 0.45]} receiveShadow>
-          <boxGeometry args={[4.4, 0.3, 0.9]} />
-        </mesh>
-      ))}
       {[-1, 1].map((s) => (
         <GlassWindow key={s} w={1.0} h={3.0} position={[s * 2.7, 2.6, K]} />
       ))}
       {[-1, 1].map((s) => (
         <GlassWindow key={`side${s}`} w={1.0} h={3.0} position={[s * K, 2.6, 0]} rotation={[0, (s * Math.PI) / 2, 0]} />
       ))}
-      {/* corner turrets */}
       {[-1, 1].flatMap((sx) =>
         [-1, 1].map((sz) => (
           <group key={`${sx}${sz}`} position={[sx * K, 0, sz * K]}>
-            <mesh material={wallMat} position={[0, 6.2, 0]} castShadow>
-              <cylinderGeometry args={[1.3, 1.45, 12.4, 14]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 12.45, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[1.38, 0.06, 6, 24]} />
-            </mesh>
-            <mesh material={MAT.roofBlue} position={[0, 15.0, 0]} castShadow>
-              <coneGeometry args={[1.62, 5.0, 14]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 17.85, 0]}>
-              <coneGeometry args={[0.1, 0.8, 6]} />
-            </mesh>
             <Flag position={[0, 18.2, 0]} size={0.8} />
             <mesh material={glassMaterial()} position={[sx * 0.97, 9.6, sz * 0.97]} rotation={[0, Math.atan2(sx, sz), 0]}>
               <planeGeometry args={[0.4, 0.9]} />
@@ -323,40 +227,12 @@ function Citadel() {
           </group>
         )),
       )}
-      {/* octagonal drum with tall stained-glass windows */}
-      <mesh material={wallMat} position={[0, 11.6, 0]} rotation={[0, Math.PI / 8, 0]} castShadow>
-        <cylinderGeometry args={[3.5, 3.7, 6.6, 8]} />
-      </mesh>
       {Array.from({ length: 8 }, (_, i) => {
         const a = (i / 8) * Math.PI * 2;
-        // centre of each flat face (the drum is turned so its faces point along these angles)
+        // centre of each flat face of the octagonal drum
         const r = 3.6 * Math.cos(Math.PI / 8) + 0.02;
         return <GlassWindow key={i} w={1.1} h={4.0} position={[Math.sin(a) * r, 9.0, Math.cos(a) * r]} rotation={[0, a, 0]} />;
       })}
-      <mesh material={MAT.stoneWarm} position={[0, 15.1, 0]} rotation={[0, Math.PI / 8, 0]}>
-        <cylinderGeometry args={[3.95, 3.6, 0.5, 8]} />
-      </mesh>
-      <mesh material={MAT.gold} position={[0, 15.38, 0]} rotation={[Math.PI / 2, 0, Math.PI / 8]}>
-        <torusGeometry args={[3.92, 0.08, 6, 8]} />
-      </mesh>
-      {/* upper tower with a railed balcony */}
-      <mesh material={wallMat} position={[0, 19.6, 0]} castShadow>
-        <cylinderGeometry args={[2.0, 2.3, 8.6, 16]} />
-      </mesh>
-      <mesh material={MAT.stone} position={[0, 20.4, 0]}>
-        <cylinderGeometry args={[3.0, 2.3, 0.4, 20]} />
-      </mesh>
-      {Array.from({ length: 20 }, (_, k) => {
-        const a = (k / 20) * Math.PI * 2;
-        return (
-          <mesh key={k} material={MAT.stone} position={[Math.cos(a) * 2.85, 20.95, Math.sin(a) * 2.85]}>
-            <cylinderGeometry args={[0.06, 0.08, 0.7, 6]} />
-          </mesh>
-        );
-      })}
-      <mesh material={MAT.gold} position={[0, 21.33, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[2.85, 0.07, 6, 32]} />
-      </mesh>
       {Array.from({ length: 4 }, (_, i) => {
         const a = (i / 4) * Math.PI * 2;
         return (
@@ -365,33 +241,8 @@ function Citadel() {
           </mesh>
         );
       })}
-      {/* crown: flared gold ring, tall spire, orb and a big flag */}
-      <mesh material={MAT.gold} position={[0, 24.05, 0]}>
-        <cylinderGeometry args={[2.6, 2.2, 0.35, 20]} />
-      </mesh>
-      <mesh material={MAT.roofBlue} position={[0, 28.2, 0]} castShadow>
-        <coneGeometry args={[2.45, 8.0, 20]} />
-      </mesh>
-      {[26, 29].map((y) => (
-        // gold bands hugging the cone (its radius shrinks linearly from 2.45 at y 24.2 to 0 at y 32.2)
-        <mesh key={y} material={MAT.gold} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[2.45 * (1 - (y - 24.2) / 8) + 0.04, 0.06, 6, 24]} />
-        </mesh>
-      ))}
-      <mesh material={MAT.gold} position={[0, 32.5, 0]}>
-        <sphereGeometry args={[0.3, 12, 10]} />
-      </mesh>
-      <mesh material={MAT.gold} position={[0, 33.5, 0]}>
-        <coneGeometry args={[0.12, 1.6, 6]} />
-      </mesh>
       <Flag position={[0, 34, 0]} size={1.6} />
-      {/* great hall behind the keep */}
       <group position={[0, 0, -K - 3]}>
-        <mesh material={wallMat} position={[0, 3.2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[6, 6.4, 6]} />
-        </mesh>
-        <mesh geometry={hallFill} material={wallMat} position={[0, 6.4, 0]} rotation={[0, Math.PI / 2, 0]} />
-        <mesh geometry={hallRoof} material={MAT.roofRed} position={[0, 6.4, 0]} rotation={[0, Math.PI / 2, 0]} castShadow />
         {[-1, 1].map((s) => (
           <GlassWindow key={s} w={0.9} h={3.2} position={[s * 3, 1.8, 0]} rotation={[0, (s * Math.PI) / 2, 0]} />
         ))}
@@ -400,10 +251,6 @@ function Citadel() {
   );
 }
 
-/**
- * A wooden pier reaching out from the island's shore at angle `a`, with posts,
- * lanterns and a little moored sailing boat. Replaces the old shore windmills.
- */
 function Pier({ a }: { a: number }) {
   const hull = useMemo(() => {
     const g = new THREE.CylinderGeometry(0.75, 0.75, 4.2, 16, 1, false, Math.PI / 2, Math.PI);
@@ -500,9 +347,8 @@ function TownBridge() {
   );
 }
 
-export function LakeTown() {
-  /** Houses in a ring around the plaza, leaving the gate street and the cathedral clear. */
-  const houses = useMemo(() => {
+/** Houses in a ring around the plaza, leaving the gate street and the citadel clear (drawn by Houses). */
+export const LAKE_TOWN_HOUSES = (() => {
     const out: { x: number; z: number; yaw: number; roof: "red" | "blue"; w: number; d: number }[] = [];
     const n = 10;
     for (let i = 0; i < n; i++) {
@@ -512,7 +358,36 @@ export function LakeTown() {
       out.push({ x: ISLAND.x + lx, z: ISLAND.z + lz, yaw: face(a + Math.PI), roof: i % 3 === 0 ? "blue" : "red", w: 4.6, d: 4.2 });
     }
     return out;
+})();
+
+const model = (name: string) => `${import.meta.env.BASE_URL}models/blender/laketown-${name}.glb`;
+
+/**
+ * The lake town's citadel and towers, built in Blender (tools/blender/laketown.py). They
+ * load inside the scene's Suspense, so they are drawn here rather than in LakeTown.
+ */
+export function LakeTownModels({ shadows }: { shadows: boolean }) {
+  const { towers, gates } = useMemo(() => {
+    const place = (a: number) => {
+      const [x, z] = at(a, WALL_R);
+      return { x: ISLAND.x + x, y: ISLAND.h, z: ISLAND.z + z, s: 1, ry: 0, variant: 0 };
+    };
+    return {
+      towers: Array.from({ length: 7 }, (_, i) => (i / 7) * Math.PI * 2 + 0.2).filter((a) => ang(a, GATE) > 0.5).map(place),
+      gates: [-0.27, 0.27].map((da) => place(GATE + da)),
+    };
   }, []);
+  return (
+    <>
+      <ModelInstances url={model("citadel")} items={[{ x: ISLAND.x, y: ISLAND.h, z: ISLAND.z - 4, s: 1, ry: 0, variant: 0 }]} height={0} shadows={shadows} />
+      <ModelInstances url={model("tower")} items={towers} height={0} shadows={shadows} />
+      <ModelInstances url={model("gatetower")} items={gates} height={0} shadows={shadows} />
+    </>
+  );
+}
+
+export function LakeTown() {
+  /** Houses in a ring around the plaza, leaving the gate street and the cathedral clear. */
   return (
     <>
       <group position={[ISLAND.x, ISLAND.h, ISLAND.z]}>
@@ -521,9 +396,6 @@ export function LakeTown() {
         <Pier a={GATE + 1.5} />
         <Pier a={GATE - 1.75} />
       </group>
-      {houses.map((h, i) => (
-        <Townhouse key={i} {...h} />
-      ))}
       <TownBridge />
     </>
   );

@@ -7,6 +7,7 @@ import { ProjectModal } from "./ProjectModal";
 import { RegionArt } from "./scene/RegionArt";
 import { SectionHeader } from "./SectionHeader";
 import { Stars } from "./Stars";
+import CountUp from "./CountUp/CountUp";
 
 /** Banner art: a real screenshot when provided, otherwise the landscape preset. */
 export function ProjectBanner({ p, variant = "card" }: { p: Project; variant?: string }) {
@@ -94,7 +95,7 @@ export function Projects() {
           chapter="Chapter IV · The Exploration Archive"
           title="Projects"
           element="dendro"
-          lede="Every project is charted in its own region, from Mondstadt to Snezhnaya. Select an entry to read its full story."
+          lede="Every project is charted in a region, from Mondstadt to Snezhnaya. Select an entry to read its full story."
         />
 
         <div className="archive-bar reveal">
@@ -116,7 +117,7 @@ export function Projects() {
             </select>
           </label>
           <p className="archive-count" aria-live="polite">
-            Archive entries unlocked: <strong>{shown.length}</strong>
+            Archive entries unlocked: <strong><CountUp to={shown.length} duration={0.9} /></strong>
           </p>
         </div>
 

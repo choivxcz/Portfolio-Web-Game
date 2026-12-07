@@ -10,7 +10,7 @@ An explorable, real-time **3D open world** that doubles as a developer portfolio
 | Hall of Achievements (ruined temple, north-west) | Achievements |
 | Communication Beacon (tower on the lake cliff) | Contact |
 
-Built with **React 19 + TypeScript + Vite**, **three.js** via **React Three Fiber** and **Drei**. The terrain, grass, water, sky, landmarks, lake town and houses are original and generated in code; pines, boulders, undergrowth, village props and the playable explorers are **CC0 (public domain) models** from Quaternius, Kenney and KayKit (Kay Lousberg), listed in [`public/models/CREDITS.md`](public/models/CREDITS.md). No game assets are used. It imitates the game's *style* only: no characters, logos, official icons, fonts or files from the game, and it is not affiliated with or endorsed by HoYoverse.
+Built with **React 19 + TypeScript + Vite**, **three.js** via **React Three Fiber** and **Drei**. The houses, landmarks, lake town, pines, bushes and boulders are original models built in **Blender** by the scripts in [`tools/blender/`](tools/blender/); the terrain, grass, water and sky are generated in code; ferns, flowers, village props and the explorers' rig are **CC0 (public domain) models** from Quaternius, Kenney and KayKit (Kay Lousberg), listed in [`public/models/CREDITS.md`](public/models/CREDITS.md). No game assets are used. It imitates the game's *style* only: no characters, logos, official icons, fonts or files from the game, and it is not affiliated with or endorsed by HoYoverse.
 
 The previous scrolling page still exists as the **classic page** (`?classic`), shown automatically when a browser has no WebGL 2.
 

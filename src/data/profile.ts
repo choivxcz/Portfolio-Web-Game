@@ -24,11 +24,12 @@ export const profile = {
    * (e.g. senior high school strand). Shown as the first stop on the
    * Journey timeline and in the About journal. Hidden while empty.
    */
-  previousBackground: "",
+  previousBackground:
+    "Came from the Humanities and Social Sciences (HUMSS) strand, graduating valedictorian of the Class of 2024 after a year as Supreme Student Government president.",
 
-  tagline: "Turning raw data into systems people can rely on.",
+  tagline: "I build practical software for the offices that serve students.",
   intro:
-    "I'm a Computer Science student who builds AI-assisted management systems, full-stack web apps, mobile tools — and the occasional haunted Unity world.",
+    "I'm a Computer Science student from the Philippines. Recently: a scholarship screening system where machine learning advises and officials decide, and an internship hub that shows college coordinators who needs follow-up.",
 
   links: {
     github: "https://github.com/choivxcz",

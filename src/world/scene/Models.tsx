@@ -15,13 +15,14 @@ import { withRim, withTranslucency } from "./toonShading";
  */
 const BASE = `${import.meta.env.BASE_URL}models/`;
 export const MODELS = {
-  pineA: `${BASE}nature/Pine_1.gltf`,
-  pineB: `${BASE}nature/Pine_3.gltf`,
-  rock1: `${BASE}nature/Rock_Medium_1.gltf`,
-  rock2: `${BASE}nature/Rock_Medium_2.gltf`,
-  rock3: `${BASE}nature/Rock_Medium_3.gltf`,
-  bush: `${BASE}nature/Bush_Common.gltf`,
-  bushFlowers: `${BASE}nature/Bush_Common_Flowers.gltf`,
+  // pines, boulders and bushes are built in Blender (tools/blender/nature.py)
+  pineA: `${BASE}blender/pine-a.glb`,
+  pineB: `${BASE}blender/pine-b.glb`,
+  rock1: `${BASE}blender/boulder-a.glb`,
+  rock2: `${BASE}blender/boulder-b.glb`,
+  rock3: `${BASE}blender/boulder-c.glb`,
+  bush: `${BASE}blender/bush.glb`,
+  bushFlowers: `${BASE}blender/bush-flowers.glb`,
   fern: `${BASE}nature/Fern_1.gltf`,
   flowersA: `${BASE}nature/Flower_3_Group.gltf`,
   flowersB: `${BASE}nature/Flower_4_Group.gltf`,
@@ -55,6 +56,8 @@ function outlineFor(m: THREE.MeshToonMaterial) {
 }
 
 function toToon(src: THREE.MeshStandardMaterial, foliage: boolean, tint?: string): Part["material"] {
+  // lamps and crystals in Blender models (material "glow") shine instead of being lit
+  if (/^glow/i.test(src.name)) return new THREE.MeshBasicMaterial({ color: src.color, toneMapped: false });
   const leafy = foliage || src.alphaTest > 0 || /leaf|leaves|flower|pine/i.test(src.name);
   const m = new THREE.MeshToonMaterial({
     color: src.color.clone().multiply(new THREE.Color(tint ?? "#ffffff")),
@@ -104,7 +107,9 @@ function useParts(url: string, height: number, tint?: string) {
       if (!mesh.isMesh) return;
       const g = mesh.geometry.clone();
       g.applyMatrix4(mesh.matrixWorld);
-      g.translate(0, -box.min.y, 0);
+      // stand downloaded models on y = 0; models built to scale (height 0) keep their origin,
+      // so a landmark's foundation can sink below the ground
+      if (height) g.translate(0, -box.min.y, 0);
       const src = mesh.material as THREE.MeshStandardMaterial;
       const leafy = src.alphaTest > 0 || /leaf|leaves|flower/i.test(src.name);
       if (leafy) {
@@ -125,12 +130,13 @@ function useParts(url: string, height: number, tint?: string) {
       }
       const material = toToon(src, false, leafy ? tint : undefined);
       const depth = leafy && src.map ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: src.map, alphaTest: 0.45 }) : undefined;
-      const solid = !leafy && (material as THREE.MeshToonMaterial).alphaTest === 0;
+      const solid = !leafy && (material as THREE.MeshToonMaterial).isMeshToonMaterial && material.alphaTest === 0;
       if (solid) addOutlineNormals(g);
       const outline = solid ? outlineFor(material as THREE.MeshToonMaterial) : undefined;
       parts.push({ geometry: g, material, depth, outline, leafy });
     });
-    return { parts, scale: height / Math.max(0.001, box.max.y - box.min.y) };
+    // height 0 keeps the model's own size (models built to scale in metres, e.g. tools/blender)
+    return { parts, scale: height ? height / Math.max(0.001, box.max.y - box.min.y) : 1 };
   }, [gltf, height, tint]);
 }
 

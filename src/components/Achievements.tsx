@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { achievementCategories, milestones } from "../data/achievements";
 import { SectionHeader } from "./SectionHeader";
+import CountUp from "./CountUp/CountUp";
 
 const categories = ["All Milestones", ...achievementCategories] as const;
 
@@ -38,7 +39,7 @@ export function Achievements() {
           chapter="Chapter V · Achievement Archive"
           title="Achievements"
           element="geo"
-          lede="Milestones you can verify in the code itself. Academic honors and leadership roles will be recorded here as they're added."
+          lede="Awards, certifications, education and leadership, each dated and listed on my main portfolio."
         />
 
         <svg width="0" height="0" className="visually-hidden" aria-hidden="true">
@@ -52,7 +53,7 @@ export function Achievements() {
         <div className="ach-screen reveal">
           <div className="ach-categories" role="tablist" aria-label="Achievement categories">
             <p className="ach-completed">
-              Achievements completed: <strong>{milestones.length}</strong>
+              Achievements completed: <strong><CountUp to={milestones.length} duration={1.1} /></strong>
             </p>
             {categories.map((c) => {
               const count = c === "All Milestones" ? milestones.length : milestones.filter((m) => m.category === c).length;
@@ -84,7 +85,7 @@ export function Achievements() {
                   </div>
                   <p className="ach-progress-note">Every milestone below is completed and dated.</p>
                 </div>
-                <p className="ach-progress-pct">100%</p>
+                <p className="ach-progress-pct"><CountUp to={100} duration={1.2} suffix="%" /></p>
               </div>
 
               <ol className="ach-list">
