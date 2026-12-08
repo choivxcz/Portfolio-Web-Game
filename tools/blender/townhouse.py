@@ -21,7 +21,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import arch_cutter, box, cut, cyl, export, finish, lathe, lin, material, sphere, torus  # noqa: E402
+from kit import arch_cutter, box, cut, cyl, export, finish, lathe, lin, material, sphere, tint_all, torus  # noqa: E402
 
 OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
 PREVIEW = "--preview" in sys.argv
@@ -441,42 +441,6 @@ def build(roof, roof_dark):
 TINT = {"roof_tile": (0.14, 0.0), "stone": (0.12, 0.1), "stone_light": (0.1, 0.1), "timber": (0.1, 0.0), "plaster": (0.03, 0.2), "leaf_ivy": (0.18, 0.0), "leaf_ivy_light": (0.18, 0.0), "shutter": (0.08, 0.0)}
 
 
-def tint(o, spread, grime):
-    """Give each connected piece of `o` its own shade; darken toward the bottom by `grime`."""
-    me = o.data
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    lay = bm.loops.layers.color.new("Col")
-    mw = o.matrix_world
-    zs = [(mw @ v.co).z for v in bm.verts]
-    zlo, zhi = min(zs), max(zs)
-    bm.faces.ensure_lookup_table()
-    seen = set()
-    for f0 in bm.faces:
-        if f0.index in seen:
-            continue
-        island, stack = [], [f0]
-        seen.add(f0.index)
-        while stack:  # walk one connected piece (a tile, a stone, a beam)
-            f = stack.pop()
-            island.append(f)
-            for e in f.edges:
-                for g in e.link_faces:
-                    if g.index not in seen:
-                        seen.add(g.index)
-                        stack.append(g)
-        k = 1 + rng.uniform(-spread, spread)
-        hue = (1 + rng.uniform(-spread, spread) * 0.3, 1.0, 1 + rng.uniform(-spread, spread) * 0.3)
-        for f in island:
-            for lp in f.loops:
-                z = (mw @ lp.vert.co).z
-                dirt = 1 - grime * max(0.0, 1 - (z - zlo) / max(0.01, (zhi - zlo) * 0.5))
-                lp[lay] = (min(1, k * hue[0] * dirt), min(1, k * dirt), min(1, k * hue[2] * dirt), 1)
-    bm.to_mesh(me)
-    bm.free()
-    me.color_attributes.active_color = me.color_attributes["Col"]
-
-
 def soft_render_setup():
     """Principled materials × vertex colour, sun + sky light, soft shadows, no outlines."""
     scene = bpy.context.scene
@@ -574,8 +538,7 @@ def shot(path, cam_loc, target, lens):
 
 for name, roof, roof_dark in (("townhouse-red", "#b65a3c", "#8f4430"), ("townhouse-blue", "#56758c", "#3f5869")):
     build(roof, roof_dark)
-    for o in [o for o in bpy.data.objects if o.type == "MESH"]:
-        tint(o, *TINT.get(o.data.materials[0].name, (0.05, 0.0)))
+    tint_all(TINT, rng)
     export(os.path.join(OUT, f"{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
 if PREVIEW:  # the blue house, on a short street
     neighbours()

@@ -16,10 +16,12 @@ the g* helpers, which convert to Blender's (x, -z, y).
 """
 import math
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import (  # noqa: E402
+    tint_all,
     arch_cutter,
     box,
     column,
@@ -41,6 +43,7 @@ from kit import (  # noqa: E402
 )
 
 OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
+rng = random.Random(3)
 PREVIEW = "--preview" in sys.argv
 
 
@@ -110,7 +113,8 @@ def ribbed_dome(r, rise, pos, mats, ribs_n, roof, sides=32):
 
 
 def finish_asset(name, cam, target):
-    export(os.path.join(OUT, f"landmark-{name}.glb"))
+    tint_all({}, rng, default=(0.06, 0.08))  # soft-lit in the game, like the houses
+    export(os.path.join(OUT, f"landmark-{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
     if PREVIEW:
         preview(os.path.join(OUT, f"landmark-{name}-preview.png"), G(*cam), G(*target))
 

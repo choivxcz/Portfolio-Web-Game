@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 import { CITY_BRIDGE, ISLAND } from "../../config";
-import { toonRamp } from "../Vegetation";
 import { withDetail } from "./detail";
 import { MAT, archGeometry } from "./parts";
 import { bannerTexture, clothMaterial } from "./Ornaments";
 import { glassMaterial } from "./ornate";
-import { ModelInstances } from "../Models";
+import { ModelInstances, softLit } from "../Models";
+import { Sails } from "./Village";
 
 /** One swaying cloth material for every flag and banner in the town. */
 const bannerCloth = (() => {
@@ -45,7 +45,8 @@ const at = (a: number, r: number): [number, number] => [Math.cos(a) * r, Math.si
 /** Yaw that turns local +z toward the direction (cos a, sin a). */
 const face = (a: number) => Math.atan2(Math.cos(a), Math.sin(a));
 
-const wallMat = withDetail(new THREE.MeshToonMaterial({ color: "#e6e1d6", gradientMap: toonRamp, side: THREE.DoubleSide }), "stone");
+// blue-grey stone, lit softly like the Blender towers (tools/blender/laketown.py STONE)
+const wallMat = softLit(withDetail(new THREE.MeshStandardMaterial({ color: "#9a9ea6", roughness: 0.9, side: THREE.DoubleSide }), "stone"));
 
 function Walls() {
   const wall = useMemo(() => {
@@ -93,9 +94,9 @@ function Walls() {
   return (
     <>
       <mesh geometry={wall} material={wallMat} castShadow receiveShadow />
-      <mesh geometry={band} material={MAT.stoneWarm} />
+      <mesh geometry={band} material={wallMat} />
       {merlons.map((m, i) => (
-        <mesh key={`c${i}`} material={MAT.stoneDark} position={[m.x * ((WALL_R + 0.95) / (WALL_R + 0.45)), WALL_H - 0.2, m.z * ((WALL_R + 0.95) / (WALL_R + 0.45))]} rotation={[0, m.yaw, 0]}>
+        <mesh key={`c${i}`} material={wallMat} position={[m.x * ((WALL_R + 0.95) / (WALL_R + 0.45)), WALL_H - 0.2, m.z * ((WALL_R + 0.95) / (WALL_R + 0.45))]} rotation={[0, m.yaw, 0]}>
           <boxGeometry args={[0.36, 0.45, 0.5]} />
         </mesh>
       ))}
@@ -136,7 +137,11 @@ function Walls() {
                 </mesh>
               );
             })}
-            <Flag position={[0, 18.3, 0]} />
+            {i % 2 === 0 ? (
+              <Sails position={[Math.cos(a) * 2.6, 10.6, Math.sin(a) * 2.6]} rotation={[0, face(a), 0]} scale={0.8} />
+            ) : (
+              <Flag position={[0, 13.4, 0]} />
+            )}
             <mesh material={MAT.glass} position={[Math.cos(a) * 1.92, 6.5, Math.sin(a) * 1.92]} rotation={[0, face(a), 0]}>
               <boxGeometry args={[0.45, 1.1, 0.08]} />
             </mesh>
@@ -150,7 +155,7 @@ function Walls() {
         const [x, z] = at(GATE + da, WALL_R);
         return (
           <group key={da} position={[x, 0, z]} rotation={[0, face(GATE), 0]}>
-            <Flag position={[0, 17.7, 0]} />
+            <Flag position={[0, 12.6, 0]} />
             <mesh material={glassMaterial()} position={[0, 7.2, 1.95]}>
               <planeGeometry args={[0.55, 1.2]} />
             </mesh>
@@ -350,12 +355,12 @@ function TownBridge() {
 /** Houses in a ring around the plaza, leaving the gate street and the citadel clear (drawn by Houses). */
 export const LAKE_TOWN_HOUSES = (() => {
     const out: { x: number; z: number; yaw: number; roof: "red" | "blue"; w: number; d: number }[] = [];
-    const n = 10;
+    const n = 11;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + 0.15;
       if (ang(a, GATE) < 0.5 || ang(a, NORTH) < 0.9) continue;
       const [lx, lz] = at(a, 9.4);
-      out.push({ x: ISLAND.x + lx, z: ISLAND.z + lz, yaw: face(a + Math.PI), roof: i % 3 === 0 ? "blue" : "red", w: 4.6, d: 4.2 });
+      out.push({ x: ISLAND.x + lx, z: ISLAND.z + lz, yaw: face(a + Math.PI), roof: i % 4 === 0 ? "blue" : "red", w: 4.2, d: 4.0 });
     }
     return out;
 })();

@@ -55,11 +55,24 @@ function outlineFor(m: THREE.MeshToonMaterial) {
   return outlineMaterial(ink);
 }
 
+/**
+ * The scene's fill light is tuned for the cel ramp, which lifts shadows on its own; a standard
+ * material needs the same lift or its shaded sides go near-black. A glow of a quarter of the
+ * surface colour (vertex colour included) does that.
+ */
+export function softLit<T extends THREE.MeshStandardMaterial>(m: T): T {
+  m.emissive = m.color.clone().multiplyScalar(0.28);
+  if (m.vertexColors) m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;");
+  };
+  return m;
+}
+
 function toToon(src: THREE.MeshStandardMaterial, foliage: boolean, tint?: string): Part["material"] {
   // lamps and crystals in Blender models (material "glow") shine instead of being lit
   if (/^glow/i.test(src.name)) return new THREE.MeshBasicMaterial({ color: src.color, toneMapped: false });
   // models with baked per-piece colour (tools/blender/townhouse.py) are lit softly, not cel-shaded
-  if (src.vertexColors) return new THREE.MeshStandardMaterial({ color: src.color, vertexColors: true, roughness: 0.85, metalness: 0 });
+  if (src.vertexColors) return softLit(new THREE.MeshStandardMaterial({ color: src.color, vertexColors: true, roughness: 0.85, metalness: 0 }));
   const leafy = foliage || src.alphaTest > 0 || /leaf|leaves|flower|pine/i.test(src.name);
   const m = new THREE.MeshToonMaterial({
     color: src.color.clone().multiply(new THREE.Color(tint ?? "#ffffff")),

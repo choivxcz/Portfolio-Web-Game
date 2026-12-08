@@ -8,24 +8,15 @@ import { Lantern, MAT, archGeometry } from "./parts";
 
 const ground = (x: number, z: number) => terrainHeight(x, z);
 
-function Windmill() {
+/** Six turning cloth-and-timber windmill sails, facing +z from their hub. */
+export function Sails(props: { position?: [number, number, number]; rotation?: [number, number, number]; scale?: number }) {
   const blades = useRef<THREE.Group>(null);
   useFrame((_, dt) => {
     if (blades.current) blades.current.rotation.z += dt * 0.45;
   });
-  const { x, z, yaw } = WINDMILL;
   return (
-    <group position={[x, ground(x, z) - 0.2, z]} rotation={[0, yaw, 0]}>
-      <mesh material={MAT.stone} position={[0, 5, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[1.7, 2.5, 10, 12]} />
-      </mesh>
-      <mesh material={MAT.roofRed} position={[0, 11.3, 0]} castShadow>
-        <coneGeometry args={[2.4, 3, 12]} />
-      </mesh>
-      <mesh material={MAT.woodDark} position={[0, 1.5, 2.45]}>
-        <boxGeometry args={[1.2, 2.4, 0.1]} />
-      </mesh>
-      <group ref={blades} position={[0, 9.6, 2.2]} userData={{ dynamic: true }}>
+    <group {...props}>
+      <group ref={blades} userData={{ dynamic: true }}>
         <mesh material={MAT.woodDark} rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[0.35, 0.35, 0.8, 10]} />
         </mesh>
@@ -40,6 +31,24 @@ function Windmill() {
           </group>
         ))}
       </group>
+    </group>
+  );
+}
+
+function Windmill() {
+  const { x, z, yaw } = WINDMILL;
+  return (
+    <group position={[x, ground(x, z) - 0.2, z]} rotation={[0, yaw, 0]}>
+      <mesh material={MAT.stone} position={[0, 5, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[1.7, 2.5, 10, 12]} />
+      </mesh>
+      <mesh material={MAT.roofRed} position={[0, 11.3, 0]} castShadow>
+        <coneGeometry args={[2.4, 3, 12]} />
+      </mesh>
+      <mesh material={MAT.woodDark} position={[0, 1.5, 2.45]}>
+        <boxGeometry args={[1.2, 2.4, 0.1]} />
+      </mesh>
+      <Sails position={[0, 9.6, 2.2]} />
     </group>
   );
 }

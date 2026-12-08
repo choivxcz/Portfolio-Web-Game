@@ -8,22 +8,26 @@ Writes:
 - laketown-citadel.glb  the keep, corner turrets, stained-glass drum, upper tower, spire and
                         great hall, in the citadel's own frame (the game places it 4 m north
                         of the island centre, front toward the plaza, +z);
-- laketown-tower.glb    a wall tower (round, with a corbelled upper storey and a tiled cone);
+- laketown-tower.glb    a wall tower (round, with a corbelled upper storey and a battlemented top);
 - laketown-gatetower.glb one of the two round towers beside the gate.
+All are blue-grey stone with per-piece colour baked in, so the game lights them softly.
 The towers are round, so the game can place them without turning them. Stained glass, flags
 and banners stay in the game's code (src/world/scene/structures/LakeTown.tsx).
 Coordinates are in the game's frame through the g* helpers, as in landmarks.py.
 """
 import math
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import cyl, export, palette, preview, reset, sphere, tiled_cone, tiled_slope, torus, box, pediment  # noqa: E402
+from kit import cyl, export, palette, preview, reset, sphere, tiled_cone, tiled_slope, tint_all, torus, box, pediment  # noqa: E402
 
 OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
 PREVIEW = "--preview" in sys.argv
-WALL_STONE = "#e6e1d6"
+STONE = {"wall": "#9a9ea6", "stone": "#8d9199", "stone_warm": "#a3a29c", "stone_dark": "#6f737a"}
+TINT = {"wall": (0.06, 0.18), "stone": (0.1, 0.1), "stone_warm": (0.08, 0.1), "stone_dark": (0.1, 0.0), "roof_teal": (0.1, 0.0), "roof_red": (0.12, 0.0)}
+rng = random.Random(5)
 
 
 def G(x, y, z):
@@ -58,29 +62,28 @@ def battlements(r, y, count, mat, size=(0.7, 0.7, 0.4)):
 
 
 def save(name, cam, target):
-    export(os.path.join(OUT, f"{name}.glb"))
+    tint_all(TINT, rng)
+    export(os.path.join(OUT, f"{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
     if PREVIEW:
         preview(os.path.join(OUT, f"{name}-preview.png"), G(*cam), G(*target))
 
 
 def tower():
     reset()
-    m = palette(wall=WALL_STONE)
+    m = palette(**STONE)
     gcyl(2.0, 9.8, (0, 4.4, 0), m["wall"], verts=24, r2=1.8)
     gcyl(2.02, 0.28, (0, 5.2, 0), m["stone_warm"], verts=24, bevel=0.03)
     gring(2.1, 0.07, (0, 9.18, 0), m["gold"], seg=32)
     corbels(1.95, 9.05, 16, m["stone_dark"])
     gcyl(2.15, 2.6, (0, 10.5, 0), m["wall"], verts=28, r2=2.3)
-    gring(2.38, 0.07, (0, 11.85, 0), m["gold"], seg=40)
-    tiled_cone(2.7, 5.6, G(0, 11.8, 0), m["roof_teal"], rows=8, verts=28)
-    gcyl(0.14, 1.1, (0, 17.8, 0), m["gold"], verts=8, r2=0.0)
-    sphere(0.16, G(0, 17.35, 0), m["gold"])
+    gcyl(2.3, 0.35, (0, 11.95, 0), m["stone_dark"], verts=28, r2=2.45)
+    battlements(2.3, 12.5, 14, m["wall"], size=(0.6, 0.75, 0.35))
     save("laketown-tower", (-9, 9, 11), (0, 9, 0))
 
 
 def gatetower():
     reset()
-    m = palette(wall=WALL_STONE)
+    m = palette(**STONE)
     gcyl(2.05, 11, (0, 5, 0), m["wall"], verts=24, r2=1.85)
     for y in (2.5, 6.0):
         gring(2.0 - (y - 2.5) * 0.02, 0.07, (0, y, 0), m["stone_warm"], seg=32)
@@ -88,14 +91,13 @@ def gatetower():
     gcyl(1.9, 0.6, (0, 10.7, 0), m["stone_warm"], verts=28, r2=2.15)
     battlements(2.1, 11.25, 12, m["wall"], size=(0.45, 0.6, 0.35))
     gring(2.12, 0.07, (0, 11.05, 0), m["gold"], seg=40)
-    tiled_cone(2.3, 5.4, G(0, 11.5, 0), m["roof_red"], rows=8, verts=28)
-    gcyl(0.13, 1.0, (0, 17.2, 0), m["gold"], verts=8, r2=0.0)
+    gcyl(1.95, 0.2, (0, 10.95, 0), m["stone_dark"], verts=28)  # walk on top
     save("laketown-gatetower", (-9, 9, 11), (0, 9, 0))
 
 
 def citadel():
     reset()
-    m = palette(wall=WALL_STONE)
+    m = palette(**STONE)
     K = 4.5  # half-width of the keep
     gbox((K * 2 + 1.4, 0.6, K * 2 + 1.4), (0, 0.3, 0), m["stone_dark"], bevel=0.06)
     gbox((K * 2, 7.6, K * 2), (0, 4.1, 0), m["wall"], bevel=0.05)

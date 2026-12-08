@@ -12,6 +12,7 @@ Conventions every script follows:
 import math
 import os
 
+import bmesh
 import bpy
 import mathutils
 
@@ -314,3 +315,46 @@ def preview(path, cam_loc, target, size=(900, 700)):
     bpy.ops.render.render(write_still=True)
     bpy.data.objects.remove(cam, do_unlink=True)
     print("PREVIEW", path)
+
+
+# ───────────────────────── baked per-piece colour: the game lights such models softly
+def tint(o, spread, grime, rng):
+    """Give each connected piece of `o` its own shade; darken toward the bottom by `grime`."""
+    me = o.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    lay = bm.loops.layers.color.new("Col")
+    mw = o.matrix_world
+    zs = [(mw @ v.co).z for v in bm.verts]
+    zlo, zhi = min(zs), max(zs)
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        island, stack = [], [f0]
+        seen.add(f0.index)
+        while stack:  # walk one connected piece (a tile, a stone, a beam)
+            f = stack.pop()
+            island.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        stack.append(g)
+        k = 1 + rng.uniform(-spread, spread)
+        hue = (1 + rng.uniform(-spread, spread) * 0.3, 1.0, 1 + rng.uniform(-spread, spread) * 0.3)
+        for f in island:
+            for lp in f.loops:
+                z = (mw @ lp.vert.co).z
+                dirt = 1 - grime * max(0.0, 1 - (z - zlo) / max(0.01, (zhi - zlo) * 0.5))
+                lp[lay] = (min(1, k * hue[0] * dirt), min(1, k * dirt), min(1, k * hue[2] * dirt), 1)
+    bm.to_mesh(me)
+    bm.free()
+    me.color_attributes.active_color = me.color_attributes["Col"]
+
+
+def tint_all(spreads, rng, default=(0.05, 0.0)):
+    """Tint every mesh by its material: spreads maps a material name to (spread, grime)."""
+    for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+        tint(o, *spreads.get(o.data.materials[0].name, default), rng)
