@@ -58,6 +58,8 @@ function outlineFor(m: THREE.MeshToonMaterial) {
 function toToon(src: THREE.MeshStandardMaterial, foliage: boolean, tint?: string): Part["material"] {
   // lamps and crystals in Blender models (material "glow") shine instead of being lit
   if (/^glow/i.test(src.name)) return new THREE.MeshBasicMaterial({ color: src.color, toneMapped: false });
+  // models with baked per-piece colour (tools/blender/townhouse.py) are lit softly, not cel-shaded
+  if (src.vertexColors) return new THREE.MeshStandardMaterial({ color: src.color, vertexColors: true, roughness: 0.85, metalness: 0 });
   const leafy = foliage || src.alphaTest > 0 || /leaf|leaves|flower|pine/i.test(src.name);
   const m = new THREE.MeshToonMaterial({
     color: src.color.clone().multiply(new THREE.Color(tint ?? "#ffffff")),
@@ -111,7 +113,8 @@ function useParts(url: string, height: number, tint?: string) {
       // so a landmark's foundation can sink below the ground
       if (height) g.translate(0, -box.min.y, 0);
       const src = mesh.material as THREE.MeshStandardMaterial;
-      const leafy = src.alphaTest > 0 || /leaf|leaves|flower/i.test(src.name);
+      // ivy on a soft-lit building is part of the building: no canopy normals, no wind sway
+      const leafy = !src.vertexColors && (src.alphaTest > 0 || /leaf|leaves|flower/i.test(src.name));
       if (leafy) {
         // Volume normals: shade the canopy like one soft mass instead of noisy per-card facets
         g.computeBoundingBox();

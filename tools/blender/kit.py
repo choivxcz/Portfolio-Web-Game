@@ -271,12 +271,19 @@ def stairs(width, depth_each, rise_each, count, loc, mat, facing=-1):
         box((width, depth_each * (i + 1), rise_each), (x, y + facing * depth_each * (i + 1) / 2, z - rise_each * (i + 0.5)), mat, bevel=0.03)
 
 
-def export(path):
-    """Join objects that share a material, then write a .glb."""
+def export(path, **gltf_options):
+    """Join objects that share a material, then write a .glb (extra glTF exporter options pass through)."""
     by_mat = {}
     for o in list(bpy.data.objects):
         if o.type == "MESH" and o.data.materials:
             by_mat.setdefault(o.data.materials[0].name, []).append(o)
+    # bake modifiers first: a join keeps only the active object's, and would bevel everything
+    bpy.ops.object.select_all(action="DESELECT")
+    for objs in by_mat.values():
+        for o in objs:
+            o.select_set(True)
+    bpy.context.view_layer.objects.active = next(iter(by_mat.values()))[0]
+    bpy.ops.object.convert(target="MESH")
     for objs in by_mat.values():
         bpy.ops.object.select_all(action="DESELECT")
         for o in objs:
@@ -285,7 +292,7 @@ def export(path):
         if len(objs) > 1:
             bpy.ops.object.join()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, **gltf_options)
     print("WROTE", path)
 
 
