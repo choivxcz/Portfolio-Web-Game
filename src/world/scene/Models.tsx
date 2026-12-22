@@ -75,7 +75,6 @@ function toToon(src: THREE.MeshStandardMaterial, foliage: boolean, tint?: string
     map: src.map,
     gradientMap: toonRamp,
     alphaTest: leafy ? Math.max(0.45, src.alphaTest) : 0,
-    alphaToCoverage: leafy, // soft leaf edges under MSAA
     side: leafy ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (src.map) src.map.anisotropy = 16; // crisp textures at grazing angles

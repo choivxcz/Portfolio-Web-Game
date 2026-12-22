@@ -222,7 +222,6 @@ function leafMaterial() {
     vertexColors: true,
     map: leafClumpTexture,
     alphaTest: 0.5,
-    alphaToCoverage: true, // soft leaf edges under MSAA; plain cut-out without it
     gradientMap: toonRamp,
     side: THREE.DoubleSide,
   });

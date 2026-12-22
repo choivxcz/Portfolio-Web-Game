@@ -180,6 +180,8 @@ export const ENV = {
     mistFalloff: 0.16, // how quickly mist thins above `mistHeight`
     mistDensity: 0.0045, // per metre of distance
     mistMax: 0.32,
+    scatter: 0.4, // sunlight scattered forward through the haze: a glow around the sun (0 = off)
+    scatterG: 0.72, // how tightly that glow hugs the sun (Henyey-Greenstein g, 0..1)
   },
   /** Mountain ranges: their own haze, matched to the air above. */
   mountainHaze: { start: 120, end: 1250, max: 0.86 },

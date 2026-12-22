@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 import { SKY_LIGHT } from "./SkyLight";
+import { SCATTER_GLSL, scatterColor } from "./atmosphere";
 import { CLOUD_GLSL, CLOUD_UNIFORMS } from "./clouds";
 import { ENV } from "../config";
 import { createNoise, fbm, ridged, smoothstep } from "../noise";
@@ -128,6 +129,7 @@ function mountainMaterial(L: Layer) {
       uShade: SKY_LIGHT.uShade,
       ...CLOUD_UNIFORMS,
       uWarmPower: { value: ENV.haze.warmPower },
+      uScatter: { value: scatterColor() },
       uHaze: { value: new THREE.Vector3(ENV.mountainHaze.start, ENV.mountainHaze.end, ENV.mountainHaze.max) },
       uRock: { value: new THREE.Color(L.rock) },
       uSnow: { value: L.snow - 15 },
@@ -152,6 +154,8 @@ uniform vec3 uShade;
 ${CLOUD_GLSL}
 uniform float uWarmPower;
 uniform vec3 uHaze; // start, end, max
+uniform vec3 uScatter;
+${SCATTER_GLSL}
 uniform vec3 uRock;
 uniform float uSnow;
 varying vec3 vColor;
@@ -223,7 +227,7 @@ void main(){
   vec3 sunFlat = normalize(vec3(uSun.x, 0.0, uSun.z));
   vec3 dirFlat = normalize(vec3(vW.x - cameraPosition.x, 0.0, vW.z - cameraPosition.z) + 1e-5);
   float toSun = pow(max(dot(dirFlat, sunFlat), 0.0), uWarmPower);
-  vec3 air = mix(uSky, uWarm, toSun * 0.55);
+  vec3 air = mix(uSky, uWarm, toSun * 0.55) + uScatter * sunScatter(dot(normalize(vW - cameraPosition), uSun));
   gl_FragColor = vec4(mix(c, air, haze), 1.0);
   #include <colorspace_fragment>
 }`,
