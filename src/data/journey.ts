@@ -84,6 +84,20 @@ const stops: JourneyStop[] = [
     element: "hydro",
     tags: ["PyTorch", "FastAPI"],
   },
+  {
+    date: "Dec 2026",
+    title: "Catching scam job offers",
+    body: "Trabaho o Bitag checks a job offer for a scam recruiter's warning signs, in Rust compiled to WebAssembly so the text stays on your device.",
+    element: "electro",
+    tags: ["Rust", "WebAssembly"],
+  },
+  {
+    date: "Dec 2026",
+    title: "Scholarships, rule by rule",
+    body: "IskolarFinder AI checks each scholarship rule against a student's profile and shows the source behind every rule. Now in live beta.",
+    element: "anemo",
+    tags: ["Next.js", "FastAPI"],
+  },
 ];
 
 export const journey: JourneyStop[] = profile.previousBackground

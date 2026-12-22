@@ -46,6 +46,53 @@ const gh = (repo: string) => `https://github.com/choivxcz/${repo}`;
 
 export const projects: Project[] = [
   {
+    id: "iskolarfinder",
+    name: "IskolarFinder AI",
+    realm: "Scholarship AI",
+    element: "anemo",
+    region: "fontaine",
+    regionNote: "Fontaine weighs every claim against the written rule, just as IskolarFinder checks each scholarship rule against a student's profile.",
+    category: "AI & Data",
+    year: "2026",
+    status: "Live beta",
+    summary:
+      "A scholarship finder that checks each announcement rule by rule against a student's profile, and shows the source behind every rule.",
+    problem:
+      "Scholarship announcements are long and scattered, so students miss ones they qualify for or apply to ones they don't. IskolarFinder reads the rules and shows exactly which ones a student meets, with the source for each.",
+    highlights: [
+      "Checks every eligibility rule in an announcement against the student's profile, one rule at a time",
+      "Shows the source behind every rule, so a student can check the decision themselves",
+      "Live beta on the web",
+    ],
+    tech: ["Next.js", "React", "TypeScript", "Tailwind CSS", "Python", "FastAPI", "SQLAlchemy", "PostgreSQL", "Gemini"],
+    repos: [{ label: "Repository", href: gh("IskoFinder") }],
+    demo: "https://iskofinder.vercel.app",
+    rarity: 5,
+    size: "feature",
+  },
+  {
+    id: "trabaho",
+    name: "Trabaho o Bitag",
+    realm: "Scam Check",
+    element: "electro",
+    region: "chasm",
+    regionNote: "The Chasm hides its dangers below a calm surface, like a job post that hides a recruiter's trap.",
+    category: "Web Systems",
+    year: "2026",
+    status: "Working prototype · not legal advice",
+    summary: "Checks a job offer for the warning signs of a scam recruiter. The text never leaves your device.",
+    problem:
+      "Fake job offers target people who need work. Trabaho o Bitag points out the warning signs in an offer before someone pays a fee or hands over documents.",
+    highlights: [
+      "Runs in the browser through Rust compiled to WebAssembly, so the text you paste stays on your device",
+      "Caught 61% of the scams in 50 job posts it had never seen",
+    ],
+    tech: ["Rust", "WebAssembly", "React", "TypeScript", "Vite", "GSAP"],
+    repos: [{ label: "Repository", href: gh("Trabaho-o-Bitag-") }],
+    rarity: 4,
+    size: "wide",
+  },
+  {
     id: "bitewing",
     name: "Bitewing",
     realm: "Health AI",

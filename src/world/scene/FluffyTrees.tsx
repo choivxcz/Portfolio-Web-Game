@@ -73,10 +73,49 @@ const TALL: Clump[] = [
   [-0.9, 5.4, -0.6, 1.5],
 ];
 
+/**
+ * A fractal tree: each branch splits into two or three shorter, thinner, tilted branches,
+ * four levels deep. The branch tips become the leaf clumps of a billboard canopy.
+ */
+function fractalTree(seed: number) {
+  const r = rng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const clumps: Clump[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const grow = (from: THREE.Vector3, dir: THREE.Vector3, len: number, rad: number, depth: number) => {
+    const g = new THREE.CylinderGeometry(rad * 0.66, rad, len, 6);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
+    g.translate(from.x, from.y, from.z);
+    parts.push(g);
+    const end = from.clone().addScaledVector(dir, len);
+    if (depth === 0) {
+      clumps.push([end.x, end.y + 0.3, end.z, 1.0 + r() * 0.4]);
+      return;
+    }
+    const kids = depth > 2 ? 2 : 3;
+    const spin = r() * Math.PI * 2;
+    for (let k = 0; k < kids; k++) {
+      const a = spin + (k / kids) * Math.PI * 2;
+      const axis = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).cross(dir);
+      if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
+      const child = dir.clone().applyAxisAngle(axis.normalize(), 0.45 + r() * 0.3);
+      child.y += 0.18; // branches keep reaching for the light
+      grow(end, child.normalize(), len * (0.7 + r() * 0.08), rad * 0.62, depth - 1);
+    }
+  };
+  grow(new THREE.Vector3(0, -0.25, 0), up, 2.8, 0.42, 4);
+  const trunk = mergeGeometries(parts)!;
+  trunk.computeVertexNormals();
+  return { trunk, clumps };
+}
+const FRACTAL = fractalTree(7);
+
 const SPECS: Spec[] = [
   { clumps: ROUND, count: 460, size: [1.05, 1.5], ...ENV.palette.treeGreen, trunk: 3.8, branches: 3 },
   { clumps: TALL, count: 370, size: [0.95, 1.35], ...ENV.palette.treeGreenTall, trunk: 4.8, branches: 2 },
   { clumps: ROUND, count: 420, size: [1.05, 1.5], ...ENV.palette.treeGold, trunk: 3.6, branches: 3 },
+  { clumps: FRACTAL.clumps, count: 440, size: [0.9, 1.3], ...ENV.palette.treeGreen, trunk: 0, branches: 0 },
 ];
 
 function canopyGeometry(spec: Spec, seed: number) {
@@ -240,7 +279,7 @@ function Instances({ geometry, material, items, cast, receive, depth }: { geomet
 
 /** Broadleaf trees: variant 0 = round, 1 = tall, 2 = golden. (Pines use CC0 models.) */
 export function FluffyTrees({ items, shadows }: { items: Placement[]; shadows: boolean }) {
-  const parts = useMemo(() => SPECS.map((s, i) => ({ canopy: canopyGeometry(s, i + 1), trunk: trunkGeometry(s, i + 1) })), []);
+  const parts = useMemo(() => SPECS.map((s, i) => ({ canopy: canopyGeometry(s, i + 1), trunk: s === SPECS[3] ? FRACTAL.trunk : trunkGeometry(s, i + 1) })), []);
   const mats = useMemo(
     () => ({
       leaf: leafMaterial(),
@@ -249,7 +288,11 @@ export function FluffyTrees({ items, shadows }: { items: Placement[]; shadows: b
     }),
     [],
   );
-  const groups = useMemo(() => [0, 1, 2].map((v) => items.filter((t) => t.variant === v)), [items]);
+  const groups = useMemo(() => {
+    const g = [0, 1, 2].map((v) => items.filter((t) => t.variant === v));
+    // every third round tree grows as a fractal tree instead
+    return [g[0].filter((_, i) => i % 3), g[1], g[2], g[0].filter((_, i) => i % 3 === 0)];
+  }, [items]);
   return (
     <>
       {parts.map((p, i) => (

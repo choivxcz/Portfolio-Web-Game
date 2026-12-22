@@ -1,4 +1,4 @@
-import { PerformanceMonitor } from "@react-three/drei";
+import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { LIGHT, applyTimeOfDay, resolveTime } from "./lighting";
@@ -12,6 +12,7 @@ import { structureColliders } from "./layout";
 import { collidersFor, scatterPlants, scatterRocks, scatterTrees, type Collider, type Placement } from "./scatter";
 import { GltfPines, GltfRocks, Undergrowth, WindClock, type PlantSet } from "./scene/Models";
 import { FluffyTrees } from "./scene/FluffyTrees";
+import { FlowParticles } from "./scene/Effects";
 import { TownProps } from "./scene/TownProps";
 import { Houses } from "./scene/structures/Townhouse";
 import { createHeightTexture } from "./scene/heightmap";
@@ -230,6 +231,8 @@ export default function World() {
       }}
     >
       <PerformanceMonitor onDecline={() => setDpr(1)} />
+      {/* PCSS: shadow edges soften with distance from the caster (High only: it samples the map many times) */}
+      {quality === "high" && q.shadows > 0 && <SoftShadows size={18} samples={12} focus={0.6} />}
       {/* aerial perspective: see scene/atmosphere.ts for how this fog is drawn */}
       <fog attach="fog" args={[SKY.horizon, ENV.haze.start, ENV.haze.far]} />
       {/* cool sky fill: everything out of the sun picks up a soft blue cast */}
@@ -262,6 +265,7 @@ export default function World() {
           <Wildlife animate={animate} />
           <FountainClock animate={animate} />
           <WaterSounds />
+          <FlowParticles animate={animate} />
           <Suspense fallback={<ModelProgress />}>
             <GltfPines items={built.trees} shadows={q.shadows > 0} />
             <GltfRocks items={built.rocks} shadows={q.shadows > 0} />

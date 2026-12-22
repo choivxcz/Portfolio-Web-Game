@@ -1,3 +1,4 @@
+import { CobblePlaza } from "./Effects";
 import { useMemo } from "react";
 import { PROPS } from "../layout";
 import { terrainHeight } from "../terrain";
@@ -25,7 +26,10 @@ export function TownProps({ shadows }: { shadows: boolean }) {
   return (
     <>
       {fountains.map((p, i) => (
-        <Fountain key={i} position={[p.x, terrainHeight(p.x, p.z) - 0.05, p.z]} />
+        <group key={i}>
+          <CobblePlaza x={p.x} z={p.z} />
+          <Fountain position={[p.x, terrainHeight(p.x, p.z) - 0.05, p.z]} />
+        </group>
       ))}
       {groups.map(([model, g]) => (
         <ModelInstances key={model} url={url(model)} items={g.items} height={g.height} shadows={shadows} />
