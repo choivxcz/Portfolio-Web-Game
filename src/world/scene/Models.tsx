@@ -5,9 +5,10 @@ import * as THREE from "three";
 import { ENV } from "../config";
 import type { Placement } from "../scatter";
 import { useWorld } from "../store";
+import { modelBounds, useInstanceCulling } from "./instanceCulling";
 import { addOutlineNormals, outlineMaterial } from "./outline";
 import { toonRamp } from "./Vegetation";
-import { withRim, withTranslucency } from "./toonShading";
+import { withRim, withSoftness, withTranslucency } from "./toonShading";
 
 /**
  * CC0 models (see public/models/CREDITS.md), drawn with instancing and
@@ -56,37 +57,30 @@ function outlineFor(m: THREE.MeshToonMaterial) {
 }
 
 /**
- * The scene's fill light is tuned for the cel ramp, which lifts shadows on its own; a standard
- * material needs the same lift or its shaded sides go near-black. A glow of a quarter of the
- * surface colour (vertex colour included) does that.
+ * Soft painted light for buildings and stonework: the world's one light model (toonShading.ts
+ * + the sky probe, SkyLight.tsx) with a wide terminator, so walls shade gradually, not in a cel step.
  */
-export function softLit<T extends THREE.MeshStandardMaterial>(m: T): T {
-  m.emissive = m.color.clone().multiplyScalar(0.28);
-  if (m.vertexColors) m.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;");
-  };
-  return m;
+export function painted<T extends THREE.MeshToonMaterial>(m: T): T {
+  return withSoftness(m, ENV.paintedSoftness);
 }
 
 function toToon(src: THREE.MeshStandardMaterial, foliage: boolean, tint?: string): Part["material"] {
   // lamps and crystals in Blender models (material "glow") shine instead of being lit
   if (/^glow/i.test(src.name)) return new THREE.MeshBasicMaterial({ color: src.color, toneMapped: false });
-  // models with baked per-piece colour (tools/blender/townhouse.py) are lit softly, not cel-shaded
-  if (src.vertexColors) return softLit(new THREE.MeshStandardMaterial({ color: src.color, vertexColors: true, roughness: 0.85, metalness: 0 }));
+  // models with baked per-piece colour (tools/blender) get the soft painted terminator, not a cel step
+  if (src.vertexColors) return painted(new THREE.MeshToonMaterial({ color: src.color, vertexColors: true }));
   const leafy = foliage || src.alphaTest > 0 || /leaf|leaves|flower|pine/i.test(src.name);
   const m = new THREE.MeshToonMaterial({
     color: src.color.clone().multiply(new THREE.Color(tint ?? "#ffffff")),
     map: src.map,
     gradientMap: toonRamp,
     alphaTest: leafy ? Math.max(0.45, src.alphaTest) : 0,
+    alphaToCoverage: leafy, // soft leaf edges under MSAA
     side: leafy ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (src.map) src.map.anisotropy = 16; // crisp textures at grazing angles
   if (leafy) {
     withTranslucency(withRim(m));
-    // a little self-illumination keeps canopies from ever reading as black
-    m.emissive = m.color.clone().multiplyScalar(0.22);
-    m.emissiveMap = src.map;
   }
   if (/rock/i.test(src.name)) {
     // the stock rock texture is dark; lift it to the game's pale blue-grey stone
@@ -110,6 +104,21 @@ transformed.z += cos(uTime * 1.0 + ip.x * 0.2) * 0.02 * hgt;
   return m;
 }
 
+/**
+ * Meshopt-compressed models store positions, normals and colours as packed 16/8-bit integers
+ * (their scale lives on the node). Baking a transform into those would clamp it, so unpack
+ * them to plain floats first. The download stays small; GPU memory is what it was uncompressed.
+ */
+function toFloat(g: THREE.BufferGeometry) {
+  for (const [name, a] of Object.entries(g.attributes) as [string, THREE.BufferAttribute][]) {
+    if (a.array instanceof Float32Array && !a.normalized) continue;
+    const f = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
+    g.setAttribute(name, new THREE.BufferAttribute(f, a.itemSize));
+  }
+  return g;
+}
+
 /** Load a model once, bake node transforms, stand it on y=0 and convert materials. */
 function useParts(url: string, height: number, tint?: string) {
   const gltf = useGLTF(url);
@@ -120,7 +129,7 @@ function useParts(url: string, height: number, tint?: string) {
     gltf.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const g = mesh.geometry.clone();
+      const g = toFloat(mesh.geometry.clone());
       g.applyMatrix4(mesh.matrixWorld);
       // stand downloaded models on y = 0; models built to scale (height 0) keep their origin,
       // so a landmark's foundation can sink below the ground
@@ -146,7 +155,8 @@ function useParts(url: string, height: number, tint?: string) {
       }
       const material = toToon(src, false, leafy ? tint : undefined);
       const depth = leafy && src.map ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: src.map, alphaTest: 0.45 }) : undefined;
-      const solid = !leafy && (material as THREE.MeshToonMaterial).isMeshToonMaterial && material.alphaTest === 0;
+      // ink lines on props only: painted buildings (vertex-coloured Blender models) have none
+      const solid = !leafy && !src.vertexColors && (material as THREE.MeshToonMaterial).isMeshToonMaterial && material.alphaTest === 0;
       if (solid) addOutlineNormals(g);
       const outline = solid ? outlineFor(material as THREE.MeshToonMaterial) : undefined;
       parts.push({ geometry: g, material, depth, outline, leafy });
@@ -156,7 +166,7 @@ function useParts(url: string, height: number, tint?: string) {
   }, [gltf, height, tint]);
 }
 
-function InstancedPart({ part, items, scale, shadows }: { part: Part; items: Placement[]; scale: number; shadows: boolean }) {
+function InstancedPart({ part, items, scale, shadows, cull }: { part: Part; items: Placement[]; scale: number; shadows: boolean; cull: (m: THREE.InstancedMesh | null) => void }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const shell = useRef<THREE.InstancedMesh>(null);
   const outlines = useWorld((s) => s.prefs.outlines);
@@ -178,21 +188,27 @@ function InstancedPart({ part, items, scale, shadows }: { part: Part; items: Pla
       mesh.computeBoundingSphere();
     }
   }, [items, scale, showOutline]);
+  const both = (r: typeof ref) => (m: THREE.InstancedMesh | null) => {
+    r.current = m;
+    cull(m);
+  };
   return (
     <>
-      <instancedMesh ref={ref} args={[part.geometry, part.material, items.length]} castShadow={shadows} receiveShadow={shadows && !part.leafy} customDepthMaterial={part.depth} />
-      {showOutline && <instancedMesh ref={shell} args={[part.geometry, part.outline, items.length]} userData={{ noReflect: true }} />}
+      <instancedMesh ref={both(ref)} args={[part.geometry, part.material, items.length]} castShadow={shadows} receiveShadow={shadows && !part.leafy} customDepthMaterial={part.depth} />
+      {showOutline && <instancedMesh ref={both(shell)} args={[part.geometry, part.outline, items.length]} userData={{ noReflect: true }} />}
     </>
   );
 }
 
 export function ModelInstances({ url, items, height, shadows, tint }: { url: string; items: Placement[]; height: number; shadows: boolean; tint?: string }) {
   const { parts, scale } = useParts(url, height, tint);
+  const bounds = useMemo(() => modelBounds(parts.map((p) => p.geometry)), [parts]);
+  const cull = useInstanceCulling(items, scale, bounds);
   if (!items.length) return null;
   return (
     <>
       {parts.map((p, i) => (
-        <InstancedPart key={i} part={p} items={items} scale={scale} shadows={shadows} />
+        <InstancedPart key={i} part={p} items={items} scale={scale} shadows={shadows} cull={cull} />
       ))}
     </>
   );

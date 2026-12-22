@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { LIGHT } from "../../lightState";
+import { SKY_LIGHT } from "../SkyLight";
 import { MAT, starGeometry } from "./parts";
 
 /**
@@ -27,7 +27,7 @@ function curtainMaterial() {
     depthWrite: false,
     side: THREE.DoubleSide,
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: clock, uTint: { value: new THREE.Color(LIGHT.p.tint) } },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: clock, uLight: SKY_LIGHT.uLight },
     vertexShader: /* glsl */ `
 #include <fog_pars_vertex>
 varying vec2 vUv;
@@ -38,7 +38,7 @@ void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); 
 #include <fog_pars_fragment>
 ${WATER_NOISE}
 uniform float uTime;
-uniform vec3 uTint;
+uniform vec3 uLight;
 varying vec2 vUv;
 void main(){
   float y = 1.0 - vUv.y; // 0 at the rim, 1 at the bottom
@@ -47,7 +47,7 @@ void main(){
   float foam = smoothstep(0.7, 1.0, y);
   vec3 col = mix(vec3(0.55, 0.82, 0.95), vec3(0.95, 0.99, 1.0), clamp(streak * 0.8 + foam, 0.0, 1.0));
   float a = (0.35 + 0.45 * streak + 0.3 * foam) * smoothstep(0.0, 0.08, y + 0.02);
-  gl_FragColor = vec4(col * uTint, clamp(a, 0.0, 0.9));
+  gl_FragColor = vec4(col * uLight, clamp(a, 0.0, 0.9));
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,
@@ -60,7 +60,7 @@ function poolMaterial() {
     transparent: true,
     depthWrite: false,
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: clock, uTint: { value: new THREE.Color(LIGHT.p.tint) } },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: clock, uLight: SKY_LIGHT.uLight },
     vertexShader: /* glsl */ `
 #include <fog_pars_vertex>
 varying vec2 vUv;
@@ -71,7 +71,7 @@ void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); 
 #include <fog_pars_fragment>
 ${WATER_NOISE}
 uniform float uTime;
-uniform vec3 uTint;
+uniform vec3 uLight;
 varying vec2 vUv;
 void main(){
   vec2 c = vUv - 0.5;
@@ -84,7 +84,7 @@ void main(){
   float glint = smoothstep(0.75, 0.95, vn(vUv * 18.0 + uTime * 0.3));
   vec3 col = mix(vec3(0.24, 0.62, 0.72), vec3(0.5, 0.82, 0.88), r);
   col = mix(col, vec3(0.96, 1.0, 1.0), clamp(rings * 0.55 + glint * 0.4, 0.0, 1.0));
-  gl_FragColor = vec4(col * uTint, 0.82 * smoothstep(1.0, 0.96, r));
+  gl_FragColor = vec4(col * uLight, 0.82 * smoothstep(1.0, 0.96, r));
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,

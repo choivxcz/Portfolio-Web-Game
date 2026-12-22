@@ -1,9 +1,11 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { SKY_LIGHT } from "./SkyLight";
+import { CLOUD_GLSL, CLOUD_UNIFORMS } from "./clouds";
 import { ENV, WATER_LEVEL, WORLD_SIZE } from "../config";
 import { HEIGHT_GLSL, heightUniforms } from "./heightmap";
-import { LIGHT } from "../lightState";
+import { terrainHeight } from "../terrain";
 import { SKY, SUN_DIR } from "./Sky";
 
 /**
@@ -54,7 +56,8 @@ uniform vec3 uSkyHorizon;
 uniform sampler2D uRefl;
 uniform float uUseRefl;
 varying float vWave;
-uniform vec3 uTint; // time of day
+uniform vec3 uLight; // sun + sky, relative to midday (SkyLight.tsx)
+${CLOUD_GLSL}
 varying vec3 vWorld;
 varying vec4 vRefl;
 float hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -100,7 +103,7 @@ void main(){
   col = mix(col, vec3(0.94, 0.98, 1.0), smoothstep(0.72, 0.95, vWave) * 0.5);
   // sun glint
   vec3 h = normalize(uSun + viewDir);
-  col += vec3(1.0, 0.96, 0.85) * pow(max(dot(n, h), 0.0), 600.0) * 3.0;
+  col += vec3(1.0, 0.96, 0.85) * pow(max(dot(n, h), 0.0), 600.0) * 3.0 * cloudShadow(vWorld);
 
   // drifting ripple streaks: thin bright lines, more where the water is deeper
   float w = vnoise(p * 0.18 + vec2(t * 0.05, -t * 0.03)) * 6.0;
@@ -117,11 +120,24 @@ void main(){
   // clearer in the shallows, so the bed shows through
   float alpha = mix(0.46, 0.95, smoothstep(0.0, 2.6, depth));
   alpha = max(alpha, foam * 0.9);
-  col *= uTint;
+  col *= uLight;
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
+
+/** Spheres covering every 16 m square of the map that holds water (for "is any water on screen"). */
+function waterPools() {
+  const step = 16;
+  const out: THREE.Sphere[] = [];
+  for (let x = -WORLD_SIZE / 2; x < WORLD_SIZE / 2; x += step)
+    for (let z = -WORLD_SIZE / 2; z < WORLD_SIZE / 2; z += step) {
+      let wet = false;
+      for (let i = 0; i < 4 && !wet; i++) for (let j = 0; j < 4 && !wet; j++) wet = terrainHeight(x + (i + 0.5) * 4, z + (j + 0.5) * 4) < WATER_LEVEL;
+      if (wet) out.push(new THREE.Sphere(new THREE.Vector3(x + step / 2, WATER_LEVEL, z + step / 2), step * 0.71));
+    }
+  return out;
+}
 
 /** Mirrored-camera render of the scene for the water's reflection (High quality only). */
 function useReflection(enabled: boolean, material: THREE.ShaderMaterial) {
@@ -136,6 +152,10 @@ function useReflection(enabled: boolean, material: THREE.ShaderMaterial) {
       bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
       hidden: [] as THREE.Object3D[],
       lastScan: -1,
+      frame: 0,
+      pools: waterPools(),
+      frustum: new THREE.Frustum(),
+      m4: new THREE.Matrix4(),
     };
   }, [enabled]);
 
@@ -155,6 +175,11 @@ function useReflection(enabled: boolean, material: THREE.ShaderMaterial) {
     const cam = camera as THREE.PerspectiveCamera;
     // only bother when water can be in view: the camera is above it
     if (cam.position.y < WATER_LEVEL + 0.2) return;
+    // ...and some water is on screen
+    state.frustum.setFromProjectionMatrix(state.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    if (!state.pools.some((s) => state.frustum.intersectsSphere(s))) return;
+    // refreshed every few frames: the ripples hide the lag, and it halves the cost or better
+    if (state.frame++ % ENV.reflection.every !== 0) return;
     // mirror the camera across the water plane
     const m = state.cam;
     m.fov = cam.fov;
@@ -213,7 +238,8 @@ export function Water({ heightTex, n, reflect }: { heightTex: THREE.DataTexture;
           uDeep: { value: new THREE.Color("#1a78b8") },
           uSkyTop: { value: new THREE.Color(SKY.top) },
           uSkyHorizon: { value: new THREE.Color(SKY.horizon) },
-          uTint: { value: new THREE.Color(LIGHT.p.tint) },
+          uLight: SKY_LIGHT.uLight,
+          ...CLOUD_UNIFORMS,
           uRefl: { value: null },
           uUseRefl: { value: 0 },
           uReflMatrix: { value: new THREE.Matrix4() },

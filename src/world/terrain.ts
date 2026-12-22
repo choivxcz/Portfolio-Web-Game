@@ -320,6 +320,8 @@ export function buildTerrainData(segments: number): TerrainData {
         // a clear forecourt where the explorer arrives
         g *= smoothstep(3.5, 7.5, Math.hypot(x - L.approach[0], z - L.approach[1]));
       }
+      // cobbled fountain plazas (scene/Effects.tsx CobblePlaza, radius 5.5): grass stops at the stones
+      for (const f of FOUNTAINS) g *= smoothstep(5.2, 6.2, Math.hypot(x - f.x, z - f.z));
       if (bridgeDeck(x, z) !== null) g = 0;
       if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r * 0.9) g = 0;
       grassMask[k] = g;
@@ -328,6 +330,8 @@ export function buildTerrainData(segments: number): TerrainData {
   }
   return { n, heights, colors, grassMask, flowerMask };
 }
+
+const FOUNTAINS = PROPS.filter((p) => p.model === "fountain-round-detail");
 
 /** Pack heights (16-bit) and masks into an RGBA8 texture for the grass and water shaders. */
 export const H_MIN = -12;

@@ -5,7 +5,7 @@ import { rng } from "../../utils/random";
 import { ISLAND, WATER_LEVEL } from "../config";
 import { createNoise, fbm } from "../noise";
 import { terrainHeight } from "../terrain";
-import { softLit } from "./Models";
+import { painted } from "./Models";
 
 /* ───────────────────────── procedural cobbles: colour, height and a round alpha mask */
 
@@ -82,8 +82,8 @@ export function CobblePlaza({ x, z, radius = 5.5 }: { x: number; z: number; radi
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, terrainHeight(x + p.getX(i), z + p.getZ(i)) - y0 + 0.03);
     g.computeVertexNormals();
-    const m = softLit(
-      new THREE.MeshStandardMaterial({
+    const m = painted(
+      new THREE.MeshToonMaterial({
         map: maps.color,
         displacementMap: maps.height,
         displacementScale: 0.09,
@@ -91,10 +91,8 @@ export function CobblePlaza({ x, z, radius = 5.5 }: { x: number; z: number; radi
         bumpScale: 0.25,
         alphaMap: maps.mask,
         alphaTest: 0.5,
-        roughness: 0.9,
       }),
     );
-    m.emissive.set("#4a463f"); // softLit reads the white base colour; stone needs a darker lift
     return { geometry: g, material: m, y: y0 };
   }, [x, z, radius]);
   return <mesh geometry={geometry} material={material} position={[x, y, z]} receiveShadow />;

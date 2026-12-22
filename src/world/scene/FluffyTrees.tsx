@@ -6,6 +6,7 @@ import { ENV } from "../config";
 import type { Placement } from "../scatter";
 import { wind } from "./Models";
 import { withDetail } from "./structures/detail";
+import { modelBounds, useInstanceCulling } from "./instanceCulling";
 import { toonRamp } from "./Vegetation";
 import { withRim, withTranslucency } from "./toonShading";
 
@@ -221,11 +222,10 @@ function leafMaterial() {
     vertexColors: true,
     map: leafClumpTexture,
     alphaTest: 0.5,
+    alphaToCoverage: true, // soft leaf edges under MSAA; plain cut-out without it
     gradientMap: toonRamp,
     side: THREE.DoubleSide,
   });
-  // a little self-light so the shaded side stays green, never black
-  m.emissive = new THREE.Color("#203d1c");
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind;
     shader.vertexShader = shader.vertexShader
@@ -259,6 +259,12 @@ function leafDepthMaterial() {
 
 function Instances({ geometry, material, items, cast, receive, depth }: { geometry: THREE.BufferGeometry; material: THREE.Material; items: Placement[]; cast: boolean; receive: boolean; depth?: THREE.Material }) {
   const ref = useRef<THREE.InstancedMesh>(null);
+  const bounds = useMemo(() => {
+    const b = modelBounds([geometry]);
+    b.radius += 1.5; // leaf cards face the camera and reach past their centres
+    return b;
+  }, [geometry]);
+  const cull = useInstanceCulling(items, 1, bounds);
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -274,7 +280,18 @@ function Instances({ geometry, material, items, cast, receive, depth }: { geomet
     mesh.computeBoundingSphere();
   }, [items]);
   if (!items.length) return null;
-  return <instancedMesh ref={ref} args={[geometry, material, items.length]} castShadow={cast} receiveShadow={receive} customDepthMaterial={depth} />;
+  return (
+    <instancedMesh
+      ref={(m) => {
+        ref.current = m;
+        cull(m);
+      }}
+      args={[geometry, material, items.length]}
+      castShadow={cast}
+      receiveShadow={receive}
+      customDepthMaterial={depth}
+    />
+  );
 }
 
 /** Broadleaf trees: variant 0 = round, 1 = tall, 2 = golden. (Pines use CC0 models.) */

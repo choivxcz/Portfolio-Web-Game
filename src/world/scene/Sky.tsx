@@ -1,9 +1,10 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { rng } from "../../utils/random";
 import { ENV } from "../config";
 import { LIGHT } from "../lightState";
+import { CLOUD_GLSL, CLOUD_MAP, CLOUD_MAP_GLSL, CLOUD_UNIFORMS, cloudBakeMaterial } from "./clouds";
 
 export const SUN_DIR = new THREE.Vector3(0.55, 0.72, 0.42).normalize();
 /**
@@ -19,27 +20,43 @@ export const SKY = {
   warm: ENV.haze.warm as string,
 };
 
-function SkyDome() {
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        toneMapped: false,
-        uniforms: {
-          uTop: { value: new THREE.Color(SKY.top) },
-          uMid: { value: new THREE.Color(SKY.mid) },
-          uHorizon: { value: new THREE.Color(SKY.horizon) },
-          uBottom: { value: new THREE.Color(SKY.bottom) },
-          uWarm: { value: new THREE.Color(SKY.warm) },
-          uHalo: { value: new THREE.Color(SKY.halo) },
-          uWarmPower: { value: ENV.haze.warmPower },
-          uSun: { value: SUN_DIR },
-        },
-        vertexShader: `varying vec3 vDir;
-void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
-        fragmentShader: `uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uWarm; uniform vec3 uHalo;
-uniform float uWarmPower; uniform vec3 uSun; varying vec3 vDir;
+/**
+ * The sky's gradient shader. Also rendered (without the sun disc, which the sun light
+ * already supplies) into the probe that lights the world (skyLight.ts).
+ */
+export function skyMaterial(sky: typeof SKY = SKY, sun: THREE.Vector3 = SUN_DIR, disc = 1, clouds = 0) {
+  // cloud colours follow the time of day: sunlit tops take the preset's cloud colour,
+  // undersides a cool lavender mixed with the sky, dimmed with it at dusk and night
+  const lit = new THREE.Color(LIGHT.p.clouds);
+  const [sr, sg, sb] = ENV.clouds.shade;
+  const shade = new THREE.Color(`rgb(${sr},${sg},${sb})`).lerp(new THREE.Color(sky.mid), 0.35).multiplyScalar(Math.min(1, (lit.r * 0.2126 + lit.g * 0.7152 + lit.b * 0.0722) * 1.1));
+  return new THREE.ShaderMaterial({
+    defines: clouds ? { CLOUDS: "" } : {},
+    side: THREE.BackSide,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: {
+      uTop: { value: new THREE.Color(sky.top) },
+      uMid: { value: new THREE.Color(sky.mid) },
+      uHorizon: { value: new THREE.Color(sky.horizon) },
+      uBottom: { value: new THREE.Color(sky.bottom) },
+      uWarm: { value: new THREE.Color(sky.warm) },
+      uHalo: { value: new THREE.Color(sky.halo).multiplyScalar(disc) },
+      uWarmPower: { value: ENV.haze.warmPower },
+      uSun: { value: sun },
+      uCloudLit: { value: lit },
+      uCloudShade: { value: shade },
+      ...CLOUD_UNIFORMS,
+      ...CLOUD_MAP,
+    },
+    vertexShader: `varying vec3 vDir;
+varying vec3 vWorld;
+void main(){ vDir = position; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+    fragmentShader: `uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uWarm; uniform vec3 uHalo;
+uniform float uWarmPower; uniform vec3 uSun; varying vec3 vDir; varying vec3 vWorld;
+uniform vec3 uCloudLit; uniform vec3 uCloudShade;
+${CLOUD_GLSL}
+${CLOUD_MAP_GLSL}
 void main(){
   vec3 d = normalize(vDir);
   float h = d.y;
@@ -55,126 +72,105 @@ void main(){
   float s = max(dot(d, uSun), 0.0);
   // sun disc, a soft halo and a wide glow
   col += uHalo * (pow(s, 1400.0) * 4.0 + pow(s, 90.0) * 0.4 + pow(s, 12.0) * 0.16 + pow(s, 3.0) * 0.06);
+  #ifdef CLOUDS
+  vec3 vd = normalize(vWorld - cameraPosition);
+  if (vd.y > 0.0) {
+    float horizon = smoothstep(0.0, 0.07, vd.y);
+    float far = 1.0 - smoothstep(0.03, 0.38, vd.y); // distant cloud melts into the haze
+    float sunAng = max(dot(vd, uSun), 0.0);
+    // thin, wind-combed cirrus high above
+    vec2 cx = cameraPosition.xz + vd.xz * ((${ENV.clouds.cirrus.altitude.toFixed(1)} - cameraPosition.y) / vd.y);
+    float ci = cloudMapAt(cx, ${ENV.clouds.map.cirrusExtent.toFixed(1)}).g;
+    col = mix(col, mix(uCloudLit, col, far * 0.6), ci * ${ENV.clouds.cirrus.amount.toFixed(3)} * horizon);
+    // towering cumulus banks along the horizon, shaped in direction space (no perspective smear):
+    // a ragged skyline of rounded tops, sunlit above and toward the sun, lavender at the base
+    vec2 ring = normalize(vd.xz + 1e-5);
+    float az = atan(ring.y, ring.x) * ${ENV.clouds.bank.width.toFixed(2)} + uCloudDrift.x * 0.00025;
+    // rounded lobes meeting at creases: each octave is a row of half-discs (1 - x^2 bumps)
+    float lobes = 0.0, amp = 0.55, fq = 1.0;
+    for (int i = 0; i < 3; i++) {
+      float x = fract(az * fq + float(i) * 0.37) * 2.0 - 1.0;
+      float h = cloudNoise(vec2(floor(az * fq + float(i) * 0.37), float(i) * 7.1));
+      lobes += amp * sqrt(max(1.0 - x * x, 0.0)) * (0.35 + 0.65 * h);
+      amp *= 0.5; fq *= 2.3;
+    }
+    // where the bank rises at all: big gaps of open sky between massifs
+    float mass = smoothstep(0.4, 0.68, cloudFbm(ring * 1.7 + 4.0, 2));
+    float top = mass * (${ENV.clouds.bank.base.toFixed(3)} + ${ENV.clouds.bank.height.toFixed(3)} * lobes); // tapers to nothing between massifs
+    float bank = smoothstep(top + 0.004, top - 0.004, vd.y) * step(0.001, mass);
+    if (bank > 0.0) {
+      float up = clamp(vd.y / max(top, 1e-3), 0.0, 1.0);
+      float side = dot(ring, normalize(uCloudSun.xz + 1e-4)) * 0.5 + 0.5;
+      // puffs inside the bank, each lit along its upper edge
+      vec2 pq = vec2(az, vd.y * ${ENV.clouds.bank.width.toFixed(2)}) * 7.0; // same scale both ways: round puffs, not stripes
+      float pf = cloudFbm(pq, 2);
+      float rim = clamp((pf - cloudFbm(pq - vec2(0.0, 0.3), 2)) * 4.0, -1.0, 1.0);
+      vec3 bc = mix(uCloudShade, uCloudLit, smoothstep(0.0, 0.85, 0.2 + up * 0.55 + side * 0.3 + rim * 0.25));
+      bc += uCloudLit * pow(sunAng, 5.0) * 0.6;
+      bc = mix(bc, col, 0.12 + 0.4 * (1.0 - smoothstep(0.0, 0.1, vd.y)));
+      col = mix(col, bc, bank);
+    }
+    // cumulus: density, then light from how much cloud lies toward the sun
+    vec2 xz = cameraPosition.xz + vd.xz * ((CLOUD_ALT - cameraPosition.y) / vd.y);
+    vec4 cm = cloudMapAt(xz, ${ENV.clouds.map.extent.toFixed(1)});
+    float dens = cm.r;
+    if (dens > 0.002) {
+      // sunward side bright, the far side and thick cores in soft lavender shade (baked: cm.b)
+      float lit = cm.b;
+      lit = mix(lit, 1.0, (1.0 - dens) * 0.5); // thin edges let light through
+      vec3 cc = mix(uCloudShade, uCloudLit, smoothstep(0.1, 0.75, lit));
+      // bright rims on clouds near the sun
+      cc += uCloudLit * pow(sunAng, 6.0) * (1.0 - dens * 0.7) * 0.9;
+      cc = mix(cc, col, far * 0.65);
+      col = mix(col, cc, dens * horizon);
+    }
+  }
+  #endif
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`,
-      }),
-    [],
-  );
+  });
+}
+
+function SkyDome({ detail, animate }: { detail: number; animate: boolean }) {
+  const material = useMemo(() => skyMaterial(SKY, SUN_DIR, 1, detail), [detail]);
+  const bake = useMemo(() => {
+    const M = ENV.clouds.map;
+    const target = new THREE.WebGLRenderTarget(M.size, M.size, { depthBuffer: false });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), cloudBakeMaterial(detail));
+    quad.frustumCulled = false;
+    return { target, quad, cam: new THREE.Camera(), frame: 0 };
+  }, [detail]);
+  useEffect(() => {
+    CLOUD_MAP.uCloudMap.value = bake.target.texture; // here, not in useMemo: StrictMode builds two and keeps one
+    return () => { bake.target.dispose(); bake.quad.geometry.dispose(); (bake.quad.material as THREE.Material).dispose(); };
+  }, [bake]);
+  useFrame(({ gl, camera }, dt) => {
+    if (bake.frame++ % ENV.clouds.map.every === 0) {
+      // snap the window to whole texels so the baked clouds don't shimmer as the camera moves
+      const texel = (2 * ENV.clouds.map.extent) / ENV.clouds.map.size;
+      CLOUD_MAP.uCloudCenter.value.set(Math.round(camera.position.x / texel) * texel, Math.round(camera.position.z / texel) * texel);
+      const prev = gl.getRenderTarget();
+      gl.setRenderTarget(bake.target);
+      gl.render(bake.quad, bake.cam);
+      gl.setRenderTarget(prev);
+    }
+    const c = CLOUD_UNIFORMS;
+    c.uCloudSun.value.x = SUN_DIR.x;
+    c.uCloudSun.value.y = SUN_DIR.y;
+    c.uCloudSun.value.z = SUN_DIR.z;
+    if (!animate) return;
+    c.uCloudDrift.value.x += ENV.clouds.wind[0] * dt;
+    c.uCloudDrift.value.y += ENV.clouds.wind[1] * dt;
+  });
+  // drawn after the opaque land so only sky pixels run the cloud shader (it sits on the far plane)
   return (
-    <mesh material={material} frustumCulled={false} renderOrder={-1}>
+    <mesh material={material} frustumCulled={false} renderOrder={900}>
       <sphereGeometry args={[1500, 32, 16]} />
     </mesh>
   );
 }
 
-/**
- * Paint a soft cumulus: dozens of overlapping puffs, each lit from above with a
- * radial gradient (bright crown, pale mid-tone, cool blue-grey underside), then a
- * shading pass that darkens toward a flat, slightly blurred base.
- */
-function cloudTexture(seed: number) {
-  const W = 1024;
-  const H = 512;
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext("2d")!;
-  const r = rng(seed);
-  const base = 400;
-  const puffs: { x: number; y: number; rad: number }[] = [];
-  // a long low body, then towers rising from it
-  for (let i = 0; i < 16; i++) {
-    const t = i / 15;
-    const bulge = Math.sin(t * Math.PI);
-    puffs.push({ x: 110 + t * 800 + (r() - 0.5) * 30, y: base - 30 - bulge * 60 - r() * 30, rad: 46 + bulge * 50 + r() * 26 });
-  }
-  const towers = 2 + Math.floor(r() * 3);
-  for (let k = 0; k < towers; k++) {
-    const cx = 260 + r() * 500;
-    const top = 130 + r() * 90;
-    for (let y = base - 90; y > top; y -= 34) {
-      const f = (y - top) / (base - 90 - top);
-      puffs.push({ x: cx + (r() - 0.5) * 120 * (0.4 + f), y, rad: 40 + f * 40 + r() * 28 });
-    }
-  }
-  // many small puffs crowding the upper edge: a billowing, painterly outline
-  // instead of a few big round balls
-  const big = puffs.slice();
-  for (const p of big) {
-    const n = 3 + Math.floor(r() * 3);
-    for (let i = 0; i < n; i++) {
-      const a = -Math.PI * (0.15 + r() * 0.7); // upper half only
-      puffs.push({ x: p.x + Math.cos(a) * p.rad * 0.78, y: p.y + Math.sin(a) * p.rad * 0.78, rad: p.rad * (0.28 + r() * 0.22) });
-    }
-  }
-  // draw lower puffs first so the sunlit tops overlap them
-  puffs.sort((p, q) => q.y - p.y);
-  ctx.filter = "blur(3.5px)";
-  for (const p of puffs) {
-    const g = ctx.createRadialGradient(p.x - p.rad * 0.18, p.y - p.rad * 0.35, p.rad * 0.1, p.x, p.y, p.rad);
-    // no dark rim on each puff: the edges fade out pale, and the base shading pass does the volume
-    g.addColorStop(0, ENV.clouds.crown);
-    g.addColorStop(0.6, ENV.clouds.mid);
-    g.addColorStop(0.86, ENV.clouds.edge);
-    g.addColorStop(1, `${ENV.clouds.edge}00`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // cool shading toward the base, only where there is cloud
-  ctx.filter = "none";
-  ctx.globalCompositeOperation = "source-atop";
-  const shade = ctx.createLinearGradient(0, 120, 0, base + 40);
-  const [sr, sg, sb] = ENV.clouds.shade;
-  shade.addColorStop(0, `rgba(${sr},${sg},${sb},0)`);
-  shade.addColorStop(0.55, `rgba(${sr},${sg},${sb},0.24)`);
-  shade.addColorStop(1, `rgba(${sr - 22},${sg - 18},${sb - 10},0.62)`);
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, W, H);
-  // flatten and soften the base
-  ctx.globalCompositeOperation = "destination-out";
-  const cut = ctx.createLinearGradient(0, base - 8, 0, base + 26);
-  cut.addColorStop(0, "rgba(0,0,0,0)");
-  cut.addColorStop(1, "rgba(0,0,0,1)");
-  ctx.fillStyle = cut;
-  ctx.fillRect(0, base - 8, W, H);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function Clouds({ count, animate }: { count: number; animate: boolean }) {
-  const group = useRef<THREE.Group>(null);
-  const clouds = useMemo(() => {
-    const r = rng(5);
-    const textures = [cloudTexture(1), cloudTexture(2), cloudTexture(3), cloudTexture(4), cloudTexture(5)];
-    return Array.from({ length: count }, (_, i) => {
-      const a = (i / count) * Math.PI * 2 + r() * 0.35;
-      const high = i % 3 === 0;
-      // big cumulus banks low on the horizon (some behind the mountains), smaller ones overhead
-      const dist = high ? 600 + r() * 200 : 900 + r() * 300;
-      const w = high ? 120 + r() * 90 : 260 + r() * 220;
-      const pos: [number, number, number] = [Math.cos(a) * dist, high ? 300 + r() * 120 : 150 + r() * 110, Math.sin(a) * dist];
-      return { pos, w, tex: textures[i % textures.length] };
-    });
-  }, [count]);
-  useFrame((_, dt) => {
-    if (animate && group.current) group.current.rotation.y += dt * 0.003;
-  });
-  return (
-    <group ref={group}>
-      {clouds.map((c, i) => (
-        <sprite key={i} position={c.pos} scale={[c.w, c.w * 0.5, 1]}>
-          <spriteMaterial map={c.tex} color={LIGHT.p.clouds} transparent depthWrite={false} fog={false} toneMapped={false} />
-        </sprite>
-      ))}
-    </group>
-  );
-}
-
-/** Stars on the upper sky, twinkling gently; shown at dusk and night (LIGHT.p.stars). */
 function Stars({ animate }: { animate: boolean }) {
   const ref = useRef<THREE.Points>(null);
   const { geometry, material } = useMemo(() => {
@@ -197,15 +193,19 @@ function Stars({ animate }: { animate: boolean }) {
       transparent: true,
       depthWrite: false,
       toneMapped: false,
-      uniforms: { uTime: { value: 0 }, uAmount: { value: LIGHT.p.stars } },
+      uniforms: { uTime: { value: 0 }, uAmount: { value: LIGHT.p.stars }, ...CLOUD_UNIFORMS },
       vertexShader: /* glsl */ `
 attribute float aSize;
 uniform float uTime;
 varying float vTw;
+${CLOUD_GLSL}
 void main(){
   vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
   gl_Position = p.xyww;
   vTw = 0.65 + 0.35 * sin(uTime * (1.0 + fract(aSize * 7.3) * 2.0) + position.x);
+  // hidden behind the clouds
+  vec3 d = normalize(position);
+  vTw *= 1.0 - cloudDensity(cameraPosition.xz + d.xz * ((CLOUD_ALT - cameraPosition.y) / max(d.y, 0.02)), 3);
   gl_PointSize = aSize;
 }`,
       fragmentShader: /* glsl */ `
@@ -225,12 +225,12 @@ void main(){
   return <points ref={ref} geometry={geometry} material={material} frustumCulled={false} renderOrder={-1} userData={{ noReflect: true }} />;
 }
 
-export function Sky({ clouds, animate }: { clouds: number; animate: boolean }) {
+/** Sky dome with its clouds (`detail` = noise octaves of the cumulus), and stars at night. */
+export function Sky({ detail, animate }: { detail: number; animate: boolean }) {
   return (
     <>
-      <SkyDome />
+      <SkyDome detail={detail} animate={animate} />
       {LIGHT.p.stars > 0 && <Stars animate={animate} />}
-      <Clouds count={clouds} animate={animate} />
     </>
   );
 }

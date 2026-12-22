@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import * as THREE from "three";
+import { SKY_LIGHT } from "./SkyLight";
+import { CLOUD_GLSL, CLOUD_UNIFORMS } from "./clouds";
 import { ENV } from "../config";
 import { createNoise, fbm, ridged, smoothstep } from "../noise";
-import { LIGHT } from "../lightState";
 import { SKY, SUN_DIR } from "./Sky";
 
 /**
@@ -123,7 +124,9 @@ function mountainMaterial(L: Layer) {
       uSun: { value: SUN_DIR },
       uSky: { value: new THREE.Color(SKY.horizon) },
       uWarm: { value: new THREE.Color(SKY.warm) },
-      uTint: { value: new THREE.Color(LIGHT.p.tint) },
+      uLight: SKY_LIGHT.uLight,
+      uShade: SKY_LIGHT.uShade,
+      ...CLOUD_UNIFORMS,
       uWarmPower: { value: ENV.haze.warmPower },
       uHaze: { value: new THREE.Vector3(ENV.mountainHaze.start, ENV.mountainHaze.end, ENV.mountainHaze.max) },
       uRock: { value: new THREE.Color(L.rock) },
@@ -144,7 +147,9 @@ void main(){
 uniform vec3 uSun;
 uniform vec3 uSky;
 uniform vec3 uWarm;
-uniform vec3 uTint;
+uniform vec3 uLight;
+uniform vec3 uShade;
+${CLOUD_GLSL}
 uniform float uWarmPower;
 uniform vec3 uHaze; // start, end, max
 uniform vec3 uRock;
@@ -196,9 +201,10 @@ void main(){
 
   // crisp two-tone light, the terminator broken up a little so it follows the rock
   vec3 L = normalize(uSun);
-  float lit = smoothstep(0.02, 0.1, dot(n, L) + (fine - 0.5) * 0.14);
-  vec3 c = mix(col * vec3(0.56, 0.63, 0.92), col * vec3(1.16, 1.09, 0.97), lit);
-  c = mix(c, mix(vec3(0.72, 0.8, 0.96), vec3(1.0, 0.99, 0.96), lit), snow);
+  float lit = smoothstep(0.02, 0.1, dot(n, L) + (fine - 0.5) * 0.14) * cloudShadow(vW);
+  // shaded faces keep only the sky's light (SkyLight.tsx), like every surface in the valley
+  vec3 shade = mix(uShade, vec3(1.0), lit);
+  vec3 c = mix(col * 1.12, vec3(1.0, 0.99, 0.96), snow) * shade;
   c *= 0.94 + 0.08 * clamp(n.y, 0.0, 1.0);
 
   // warm rim along sunlit silhouettes
@@ -211,7 +217,7 @@ void main(){
   // air is thinner higher up: summits stay crisper than the hazy foothills
   haze *= 1.0 - 0.35 * smoothstep(60.0, 380.0, h);
   float valley = 1.0 - smoothstep(-10.0, 150.0, h);
-  c *= uTint; // time of day
+  c *= uLight; // sun + sky, relative to midday (SkyLight.tsx)
   haze = clamp(haze * 0.72 + valley * 0.2, 0.0, uHaze.z);
   // same warm glow toward the sun as the sky and the land's haze
   vec3 sunFlat = normalize(vec3(uSun.x, 0.0, uSun.z));

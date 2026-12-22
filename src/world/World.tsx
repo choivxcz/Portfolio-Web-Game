@@ -1,4 +1,5 @@
 import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
+import { SkyLight } from "./scene/SkyLight";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { LIGHT, applyTimeOfDay, resolveTime } from "./lighting";
@@ -122,6 +123,46 @@ function Sun({ shadows }: { shadows: number }) {
 }
 
 /**
+ * The far shadow cascade: a light that adds no light, only a coarse shadow map over the whole
+ * view, so distant trees and houses still cast shadows past the sun's sharp near map. The world
+ * there is static, so it is redrawn every few frames, not every frame. Must follow <Sun> (it is
+ * directional light 1 to the shaders).
+ */
+function FarShadow() {
+  const light = useRef<THREE.DirectionalLight>(null);
+  const { scene } = useThree();
+  const F = ENV.farShadow;
+  useEffect(() => {
+    const l = light.current;
+    if (!l) return;
+    scene.add(l.target);
+    l.shadow.mapSize.set(F.size, F.size);
+    const cam = l.shadow.camera;
+    cam.left = cam.bottom = -F.half;
+    cam.right = cam.top = F.half;
+    cam.near = 10;
+    cam.far = 900;
+    l.shadow.bias = -0.0012;
+    l.shadow.normalBias = 0.5;
+    l.shadow.autoUpdate = false;
+    return () => {
+      scene.remove(l.target);
+    };
+  }, [scene, F]);
+  const frame = useRef(0);
+  useFrame(() => {
+    const l = light.current;
+    if (!l || frame.current++ % F.every !== 0) return;
+    const sx = Math.round(player.x / F.snap) * F.snap;
+    const sz = Math.round(player.z / F.snap) * F.snap;
+    l.position.set(sx + SUN_DIR.x * 450, SUN_DIR.y * 450, sz + SUN_DIR.z * 450);
+    l.target.position.set(sx, 0, sz);
+    l.shadow.needsUpdate = true;
+  });
+  return <directionalLight ref={light} intensity={0} castShadow />;
+}
+
+/**
  * A bright disc far along the sun's direction, following the camera: the source the
  * light-shaft effect traces rays from (it sits on the sky's own sun disc).
  */
@@ -199,14 +240,18 @@ function ReadySignal() {
   return null;
 }
 
+const FIXED_RES = new URLSearchParams(window.location.search).has("fixedres");
+
 export default function World() {
   const quality = useWorld((s) => s.quality);
   const reduced = useWorld((s) => s.reduced);
   const prefs = useWorld((s) => s.prefs);
   const q = QUALITY[quality];
   const built = useWorldBuild(quality);
-  const [dpr, setDpr] = useState(q.dpr[1]);
-  useEffect(() => setDpr(q.dpr[1]), [q.dpr]);
+  // adaptive resolution: step down while the frame rate is low, back up when it recovers
+  const [step, setStep] = useState(0);
+  useEffect(() => setStep(0), [quality]);
+  const steps = ENV.adaptiveScale;
   const animate = !reduced;
   const post = quality !== "low";
   // the lighting is read as the scene builds, so it is applied before the canvas mounts,
@@ -220,7 +265,7 @@ export default function World() {
     <Canvas
       key={`${quality}-${time}`}
       className="world-canvas"
-      dpr={THREE.MathUtils.clamp(window.devicePixelRatio, q.dpr[0], dpr) * prefs.renderScale}
+      dpr={THREE.MathUtils.clamp(window.devicePixelRatio, q.dpr[0], q.dpr[1]) * prefs.renderScale * steps[step]}
       shadows={q.shadows > 0 ? "percentage" : false}
       gl={{ antialias: q.antialias, powerPreference: "high-performance" }}
       camera={{ fov: 55, near: 0.5, far: 3200, position: [0, 30, 80] }}
@@ -230,17 +275,23 @@ export default function World() {
         gl.toneMappingExposure = 1.0;
       }}
     >
-      <PerformanceMonitor onDecline={() => setDpr(1)} />
+      {/* ?fixedres turns adaptive resolution off, for like-for-like profiling */}
+      <PerformanceMonitor
+        onDecline={() => !FIXED_RES && setStep((s) => Math.min(s + 1, steps.length - 1))}
+        onIncline={() => setStep((s) => Math.max(s - 1, 0))}
+        flipflops={4}
+      />
       {/* PCSS: shadow edges soften with distance from the caster (High only: it samples the map many times) */}
       {quality === "high" && q.shadows > 0 && <SoftShadows size={18} samples={12} focus={0.6} />}
       {/* aerial perspective: see scene/atmosphere.ts for how this fog is drawn */}
       <fog attach="fog" args={[SKY.horizon, ENV.haze.start, ENV.haze.far]} />
       {/* cool sky fill: everything out of the sun picks up a soft blue cast */}
-      <hemisphereLight args={LIGHT.p.hemi} />
-      <ambientLight color={LIGHT.p.ambient[0]} intensity={LIGHT.p.ambient[1]} />
+      <SkyLight />
       {shafts && <ShaftSource onReady={setShaftSun} />}
       <Sun shadows={q.shadows} />
-      <Sky clouds={quality === "low" ? 16 : 26} animate={animate} />
+      {/* ~9% fps on an integrated GPU (measured), so High only */}
+      {quality === "high" && q.shadows > 0 && <FarShadow />}
+      <Sky detail={quality === "low" ? 4 : 5} animate={animate} />
       <Mountains />
       {built && (
         <>

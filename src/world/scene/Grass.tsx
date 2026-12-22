@@ -1,18 +1,20 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import * as THREE from "three";
+import { SKY_LIGHT } from "./SkyLight";
+import { CLOUD_GLSL, CLOUD_UNIFORMS } from "./clouds";
+import { SHADOW_CASCADE_GLSL } from "./toonShading";
 import { rng } from "../../utils/random";
 import { ENV } from "../config";
-import { LIGHT } from "../lightState";
 import { player } from "../store";
+import { terrainHeight } from "../terrain";
 import { HEIGHT_GLSL, heightUniforms } from "./heightmap";
 import { SUN_DIR } from "./Sky";
 
 /** A clump of three tapered, slightly curved blades (unit height). */
-function bladeClump(): THREE.BufferGeometry {
+function bladeClump(seg = 4): THREE.BufferGeometry {
   const pos: number[] = [];
   const idx: number[] = [];
-  const seg = 4;
   for (let b = 0; b < 4; b++) {
     const a = (b / 4) * Math.PI * 2 + 0.4;
     const ox = Math.cos(a) * 0.07;
@@ -130,8 +132,11 @@ const FRAG = /* glsl */ `
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
+${SHADOW_CASCADE_GLSL}
 #include <fog_pars_fragment>
 uniform vec3 uShade;
+uniform float uTransmit;
+${CLOUD_GLSL}
 varying vec3 vLocal;
 varying float vBack;
 uniform vec3 uBase;
@@ -139,7 +144,7 @@ uniform vec3 uTip;
 uniform vec3 uGoldBase;
 uniform vec3 uGoldTip;
 uniform float uGustShine;
-uniform vec3 uTint; // time of day
+uniform vec3 uLight; // sun + sky, relative to midday (SkyLight.tsx)
 varying float vGust;
 varying float vY;
 varying float vTint;
@@ -182,11 +187,12 @@ void main(){
   col += (col * 0.65 + vec3(0.18, 0.2, 0.1)) * vGust * smoothstep(0.2, 1.0, vY) * uGustShine;
   #endif
   // crisp cel edge on the shadow, tinted the same cool blue as shaded toon surfaces
-  float sun = smoothstep(0.3, 0.7, getShadowMask());
-  col *= mix(uShade, vec3(1.03, 1.01, 0.97), sun);
+  float sun = smoothstep(0.3, 0.7, sunShadow()) * cloudShadow(vec3(vWorld.x, 0.0, vWorld.y));
+  // thin blades pass some light even in shadow, so shaded grass sits a little above bare ground
+  col *= mix(mix(uShade, vec3(1.0), uTransmit), vec3(1.03, 1.01, 0.97), sun);
   // back-lit tips glow warm where the sun reaches them
   col += col * vec3(0.55, 0.5, 0.12) * vBack * smoothstep(0.3, 1.0, vY) * sun;
-  col *= uTint;
+  col *= uLight;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -202,11 +208,9 @@ interface PatchProps {
 }
 
 export function VegetationPatch({ heightTex, n, count, patch, flowers = false, wind }: PatchProps) {
-  const { geometry, material } = useMemo(() => {
+  const { cells, material } = useMemo(() => {
     const base = flowers ? flowerHead() : bladeClump();
-    const g = new THREE.InstancedBufferGeometry();
-    g.index = base.index;
-    g.setAttribute("position", base.getAttribute("position"));
+    const coarse = flowers ? base : bladeClump(2); // far cells: half the segments per blade
     const r = rng(flowers ? 77 : 33);
     const offsets = new Float32Array(count * 2);
     const rand = new Float32Array(count * 4);
@@ -218,9 +222,7 @@ export function VegetationPatch({ heightTex, n, count, patch, flowers = false, w
       rand[i * 4 + 2] = r();
       rand[i * 4 + 3] = r();
     }
-    g.setAttribute("aOffset", new THREE.InstancedBufferAttribute(offsets, 2));
-    g.setAttribute("aRand", new THREE.InstancedBufferAttribute(rand, 4));
-    g.instanceCount = count;
+    const cells = grassCells([base, coarse], offsets, rand, patch);
     const m = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -231,7 +233,9 @@ export function VegetationPatch({ heightTex, n, count, patch, flowers = false, w
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
-        uShade: { value: new THREE.Color(0.58, 0.65, 0.9) },
+        uShade: SKY_LIGHT.uShade,
+        uTransmit: { value: ENV.grassTransmit },
+        ...CLOUD_UNIFORMS,
         ...heightUniforms(heightTex, n),
         uTime: { value: 0 },
         uWind: { value: wind },
@@ -243,17 +247,84 @@ export function VegetationPatch({ heightTex, n, count, patch, flowers = false, w
         uGoldTip: { value: new THREE.Color(ENV.palette.goldTip) },
         uGust: { value: new THREE.Vector4(ENV.wind.scale, ENV.wind.speed[0], ENV.wind.speed[1], flowers ? ENV.wind.strength * 0.4 : ENV.wind.strength) },
         uGustShine: { value: ENV.wind.shine },
-        uTint: { value: new THREE.Color(LIGHT.p.tint) },
+        uLight: SKY_LIGHT.uLight,
         uSun: { value: SUN_DIR },
       },
     });
-    return { geometry: g, material: m };
+    return { cells, material: m };
   }, [heightTex, n, count, patch, flowers, wind]);
 
-  useFrame((_, dt) => {
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const frustum = useMemo(() => new THREE.Frustum(), []);
+  const m4 = useMemo(() => new THREE.Matrix4(), []);
+  const sphere = useMemo(() => new THREE.Sphere(), []);
+  useFrame(({ camera }, dt) => {
     material.uniforms.uTime.value += dt;
     material.uniforms.uCenter.value.set(player.x, player.z);
+    frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const { near, far } = ENV.grassLod;
+    cells.forEach((c, i) => {
+      const mesh = refs.current[i];
+      if (!mesh) return;
+      // where this cell's tile sits now: the patch wraps around the visitor (see VERT)
+      const rx = THREE.MathUtils.euclideanModulo(c.x - player.x + patch / 2, patch) - patch / 2;
+      const rz = THREE.MathUtils.euclideanModulo(c.z - player.z + patch / 2, patch) - patch / 2;
+      const x = player.x + rx;
+      const z = player.z + rz;
+      sphere.center.set(x, terrainHeight(x, z), z);
+      sphere.radius = c.radius;
+      mesh.visible = frustum.intersectsSphere(sphere);
+      // thinner far away: draw the first share of the cell's (randomly ordered) clumps
+      const d = Math.hypot(rx, rz);
+      const keep = THREE.MathUtils.lerp(1, far, THREE.MathUtils.smoothstep(d, near, patch / 2));
+      mesh.geometry = c.geometry[d > ENV.grassLod.coarse ? 1 : 0];
+      (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(c.count * keep);
+    });
   });
 
-  return <mesh geometry={geometry} material={material} frustumCulled={false} receiveShadow userData={{ noReflect: true }} />;
+  return (
+    <>
+      {cells.map((c, i) => (
+        <mesh key={i} ref={(m) => void (refs.current[i] = m)} geometry={c.geometry[0]} material={material} frustumCulled={false} receiveShadow userData={{ noReflect: true }} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Split the patch into a grid of cells, one draw each, so cells behind the camera are skipped
+ * and far cells can be thinned (ENV.grassLod). Offsets are patch-relative (0..1), as VERT expects.
+ */
+function grassCells(bases: THREE.BufferGeometry[], offsets: Float32Array, rand: Float32Array, patch: number) {
+  const G = ENV.grassLod.cells;
+  const count = offsets.length / 2;
+  const buckets: number[][] = Array.from({ length: G * G }, () => []);
+  for (let i = 0; i < count; i++) {
+    const cx = Math.min(G - 1, Math.floor(offsets[i * 2] * G));
+    const cz = Math.min(G - 1, Math.floor(offsets[i * 2 + 1] * G));
+    buckets[cz * G + cx].push(i);
+  }
+  const size = patch / G;
+  return buckets.map((ids, k) => {
+    const o = new Float32Array(ids.length * 2);
+    const r = new Float32Array(ids.length * 4);
+    ids.forEach((id, j) => {
+      o.set(offsets.subarray(id * 2, id * 2 + 2), j * 2);
+      r.set(rand.subarray(id * 4, id * 4 + 4), j * 4);
+    });
+    const aOffset = new THREE.InstancedBufferAttribute(o, 2);
+    const aRand = new THREE.InstancedBufferAttribute(r, 4);
+    const geometry = bases.map((base) => {
+      const g = new THREE.InstancedBufferGeometry();
+      g.index = base.index;
+      g.setAttribute("position", base.getAttribute("position"));
+      g.setAttribute("aOffset", aOffset);
+      g.setAttribute("aRand", aRand);
+      g.instanceCount = ids.length;
+      return g;
+    });
+    // tile centre in "patch space" (wrapped into place every frame); radius covers the tile, the
+    // ground's rise and fall across it, and the blades
+    return { geometry, count: ids.length, x: ((k % G) + 0.5) * size, z: (Math.floor(k / G) + 0.5) * size, radius: size * 0.71 + 6 };
+  });
 }

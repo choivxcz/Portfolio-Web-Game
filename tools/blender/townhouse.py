@@ -539,7 +539,7 @@ def shot(path, cam_loc, target, lens):
 for name, roof, roof_dark in (("townhouse-red", "#b65a3c", "#8f4430"), ("townhouse-blue", "#56758c", "#3f5869")):
     build(roof, roof_dark)
     tint_all(TINT, rng)
-    export(os.path.join(OUT, f"{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
+    export(os.path.join(OUT, f"{name}.glb"), ao=0.45, export_vertex_color="ACTIVE", export_texcoords=False)
 if PREVIEW:  # the blue house, on a short street
     neighbours()
     soft_render_setup()

@@ -272,8 +272,51 @@ def stairs(width, depth_each, rise_each, count, loc, mat, facing=-1):
         box((width, depth_each * (i + 1), rise_each), (x, y + facing * depth_each * (i + 1) / 2, z - rise_each * (i + 0.5)), mat, bevel=0.03)
 
 
-def export(path, **gltf_options):
-    """Join objects that share a material, then write a .glb (extra glTF exporter options pass through)."""
+def bake_ao(strength, distance=1.2, samples=24):
+    """Bake ambient occlusion into every mesh's "Col" vertex colours (multiplied in), so creases,
+    eaves, window reveals and the ground line darken at no runtime cost. Needs tint() colours."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("bake")
+    scene.world.light_settings.distance = distance
+    meshes = [o for o in bpy.data.objects if o.type == "MESH" and "Col" in o.data.color_attributes]
+    if not meshes:
+        return
+    for o in meshes:
+        attrs = o.data.color_attributes
+        attrs.active_color = attrs.get("AO") or attrs.new("AO", "FLOAT_COLOR", "CORNER")
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+    for o in meshes:
+        attrs = o.data.color_attributes
+        col, ao = attrs["Col"], attrs["AO"]
+        assert col.domain == ao.domain == "CORNER", (o.name, col.domain)
+        out = []
+        for c, a in zip(col.data, ao.data):
+            k = 1 - strength * (1 - a.color[0])
+            r, g, b, _ = c.color
+            out.append((r * k, g * k, b * k))
+        # open, unoccluded faces keep the material's own colour (it was tuned without vertex
+        # colours): rescale so the brightest tenth sits at 1, leaving only the darkening in creases
+        peaks = sorted(max(v) for v in out)
+        lift = 1 / max(peaks[int(len(peaks) * 0.9)], 1e-3)
+        for c, v in zip(col.data, out):
+            c.color = (min(1, v[0] * lift), min(1, v[1] * lift), min(1, v[2] * lift), 1)
+        attrs.remove(ao)
+        use_colors(o.data)
+
+
+def export(path, ao=0.0, **gltf_options):
+    """Join objects that share a material, then write a .glb (extra glTF exporter options pass through).
+    ao > 0 bakes ambient occlusion of that strength into the vertex colours after the join.
+    Then compress for the web (the game unpacks it, Models.tsx toFloat):
+      npx @gltf-transform/cli@4 meshopt <file>.glb <file>.glb"""
     by_mat = {}
     for o in list(bpy.data.objects):
         if o.type == "MESH" and o.data.materials:
@@ -292,6 +335,8 @@ def export(path, **gltf_options):
         bpy.context.view_layer.objects.active = objs[0]
         if len(objs) > 1:
             bpy.ops.object.join()
+    if ao > 0:
+        bake_ao(ao)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, **gltf_options)
     print("WROTE", path)
@@ -351,7 +396,15 @@ def tint(o, spread, grime, rng):
                 lp[lay] = (min(1, k * hue[0] * dirt), min(1, k * dirt), min(1, k * hue[2] * dirt), 1)
     bm.to_mesh(me)
     bm.free()
-    me.color_attributes.active_color = me.color_attributes["Col"]
+    use_colors(me)
+
+
+def use_colors(me):
+    """Make "Col" the active and the render colour attribute: the glTF exporter (Blender 5)
+    writes the render one, and exports plain white when it is unset."""
+    attrs = me.color_attributes
+    attrs.active_color = attrs["Col"]
+    attrs.render_color_index = attrs.active_color_index
 
 
 def tint_all(spreads, rng, default=(0.05, 0.0)):

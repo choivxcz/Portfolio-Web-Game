@@ -5,7 +5,7 @@ import { withDetail } from "./detail";
 import { MAT, archGeometry } from "./parts";
 import { bannerTexture, clothMaterial } from "./Ornaments";
 import { glassMaterial } from "./ornate";
-import { ModelInstances, softLit } from "../Models";
+import { ModelInstances, painted } from "../Models";
 import { Sails } from "./Village";
 
 /** One swaying cloth material for every flag and banner in the town. */
@@ -46,7 +46,7 @@ const at = (a: number, r: number): [number, number] => [Math.cos(a) * r, Math.si
 const face = (a: number) => Math.atan2(Math.cos(a), Math.sin(a));
 
 // blue-grey stone, lit softly like the Blender towers (tools/blender/laketown.py STONE)
-const wallMat = softLit(withDetail(new THREE.MeshStandardMaterial({ color: "#9a9ea6", roughness: 0.9, side: THREE.DoubleSide }), "stone"));
+const wallMat = withDetail(painted(new THREE.MeshToonMaterial({ color: "#9a9ea6", side: THREE.DoubleSide })), "stone");
 
 function Walls() {
   const wall = useMemo(() => {

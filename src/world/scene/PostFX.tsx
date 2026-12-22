@@ -1,9 +1,10 @@
 import { Bloom, EffectComposer, GodRays, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, Effect, EffectAttribute, ToneMappingMode } from "postprocessing";
-import { useMemo } from "react";
+import { BlendFunction, Effect, EffectAttribute, LUT3DEffect, ToneMappingMode } from "postprocessing";
+import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { ENV } from "../config";
 import { LIGHT } from "../lightState";
+import { gradeLUT } from "./grade";
 
 /**
  * Contrast-adaptive sharpening: boosts each pixel against its four neighbours, but
@@ -37,30 +38,6 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
-/**
- * Bright, saturated anime grade: vibrance (lifts muted colours most), a gentle
- * S-curve, cool-blue shadows and warm sunlit highlights.
- */
-class AnimeGradeEffect extends Effect {
-  constructor() {
-    super(
-      "AnimeGradeEffect",
-      /* glsl */ `
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = max(inputColor.rgb, 0.0);
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  c = max(mix(vec3(l), c, 1.0 + 0.1 * (1.0 - sat)), 0.0);
-  c *= mix(vec3(0.93, 0.97, 1.08), vec3(1.04, 1.01, 0.95), smoothstep(0.04, 0.55, l));
-  vec3 p = pow(c, vec3(1.0 / 2.2));
-  p = mix(p, p * p * (3.0 - 2.0 * p), 0.16);
-  outputColor = vec4(pow(max(p, 0.0), vec3(2.2)), inputColor.a);
-}`,
-      { blendFunction: BlendFunction.NORMAL },
-    );
-  }
-}
-
 interface PostFXProps {
   multisampling: number;
   bloom: boolean;
@@ -76,7 +53,9 @@ export function PostFX({ multisampling, bloom, vignette, sharpen: sharpenOn, ao,
   const chain = `${bloom}${vignette}${sharpenOn}${ao}${!!shafts}`;
   const s = LIGHT.p.shafts;
   const sharpen = useMemo(() => new SharpenEffect(0.55), [chain]);
-  const grade = useMemo(() => new AnimeGradeEffect(), [chain]);
+  // the time of day's colour grade, baked into a 3D LUT (grade.ts); tetrahedral = smooth hue ramps
+  const grade = useMemo(() => new LUT3DEffect(gradeLUT(LIGHT.p.grade), { tetrahedralInterpolation: true }), [chain, LIGHT.p]);
+  useEffect(() => () => grade.lut.dispose(), [grade]);
   return (
     // keyed so the effect chain is rebuilt cleanly when a toggle changes
     <EffectComposer key={chain} multisampling={multisampling}>

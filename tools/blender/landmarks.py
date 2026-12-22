@@ -114,7 +114,7 @@ def ribbed_dome(r, rise, pos, mats, ribs_n, roof, sides=32):
 
 def finish_asset(name, cam, target):
     tint_all({}, rng, default=(0.06, 0.08))  # soft-lit in the game, like the houses
-    export(os.path.join(OUT, f"landmark-{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
+    export(os.path.join(OUT, f"landmark-{name}.glb"), ao=0.45, export_vertex_color="ACTIVE", export_texcoords=False)
     if PREVIEW:
         preview(os.path.join(OUT, f"landmark-{name}-preview.png"), G(*cam), G(*target))
 

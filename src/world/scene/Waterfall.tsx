@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
+import { SKY_LIGHT } from "./SkyLight";
 import { LIGHT } from "../lightState";
 import { LAKE_LOBES, LANDMARKS, WATER_LEVEL } from "../config";
 import { terrainHeight } from "../terrain";
@@ -122,7 +123,7 @@ function sheetMaterial(speed: number, opacity: number, tint: string) {
     depthWrite: false,
     side: THREE.DoubleSide,
     fog: true,
-    uniforms: { ...THREE.UniformsLib.fog, uTime: { value: 0 }, uSpeed: { value: speed }, uOpacity: { value: opacity }, uTint: { value: new THREE.Color(tint).multiply(new THREE.Color(LIGHT.p.tint)) } },
+    uniforms: { ...THREE.UniformsLib.fog, uTime: { value: 0 }, uSpeed: { value: speed }, uOpacity: { value: opacity }, uTint: { value: new THREE.Color(tint) }, uLight: SKY_LIGHT.uLight },
     vertexShader: /* glsl */ `
 #include <fog_pars_vertex>
 varying vec2 vUv;
@@ -139,6 +140,7 @@ uniform float uTime;
 uniform float uSpeed;
 uniform float uOpacity;
 uniform vec3 uTint;
+uniform vec3 uLight;
 varying vec2 vUv;
 void main(){
   // water accelerates as it falls: stretch the pattern so streaks lengthen lower down
@@ -170,7 +172,7 @@ void main(){
   // soft, ragged side edges
   float edge = smoothstep(0.0, 0.14 + 0.06 * vnoise(vec2(vUv.y * 20.0 - uTime * uSpeed, 3.0)), side);
   float a = uOpacity * edge * (0.72 + 0.28 * bands + 0.3 * foam);
-  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+  gl_FragColor = vec4(col * uLight, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,
@@ -183,7 +185,7 @@ function foamMaterial() {
     transparent: true,
     depthWrite: false,
     fog: true,
-    uniforms: { ...THREE.UniformsLib.fog, uTime: { value: 0 }, uTint: { value: new THREE.Color(LIGHT.p.tint) } },
+    uniforms: { ...THREE.UniformsLib.fog, uTime: { value: 0 }, uLight: SKY_LIGHT.uLight },
     vertexShader: /* glsl */ `
 #include <fog_pars_vertex>
 varying vec2 vUv;
@@ -194,7 +196,7 @@ void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); 
 #include <fog_pars_fragment>
 ${NOISE}
 uniform float uTime;
-uniform vec3 uTint;
+uniform vec3 uLight;
 varying vec2 vUv;
 void main(){
   vec2 c = vUv - 0.5;
@@ -209,7 +211,7 @@ void main(){
     rings += smoothstep(0.05, 0.0, abs(r - rr)) * (1.0 - ph) * (0.6 + 0.4 * churn);
   }
   float a = clamp(core + rings * 0.8, 0.0, 1.0) * smoothstep(1.0, 0.85, r);
-  gl_FragColor = vec4(vec3(0.95, 0.99, 1.0) * uTint, a * 0.9);
+  gl_FragColor = vec4(vec3(0.95, 0.99, 1.0) * uLight, a * 0.9);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,

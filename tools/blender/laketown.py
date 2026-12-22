@@ -63,7 +63,7 @@ def battlements(r, y, count, mat, size=(0.7, 0.7, 0.4)):
 
 def save(name, cam, target):
     tint_all(TINT, rng)
-    export(os.path.join(OUT, f"{name}.glb"), export_vertex_color="ACTIVE", export_texcoords=False)
+    export(os.path.join(OUT, f"{name}.glb"), ao=0.45, export_vertex_color="ACTIVE", export_texcoords=False)
     if PREVIEW:
         preview(os.path.join(OUT, f"{name}-preview.png"), G(*cam), G(*target))
 

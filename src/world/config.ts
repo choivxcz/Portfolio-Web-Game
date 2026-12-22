@@ -159,6 +159,14 @@ export const PLAY_RADIUS = 158;
  * for the stylized open-world look lives here. Colours are sRGB hex.
  */
 export const ENV = {
+  /** Overall strength of the sky's light (scene/SkyLight.tsx); each time of day scales it by its `skyLight`. */
+  skyLight: 1.5,
+  /** Saturation of the sky's light (1 = the sky's own blue; lower is paler, like skylight full of scattered sun). */
+  skyLightSaturation: 0.55,
+  /** Light/shade terminator width for buildings and stonework (Models.tsx `painted`); cel edges are 0.045. */
+  paintedSoftness: 0.45,
+  /** Share of sunlight that still reaches grass in shadow, through the blades (scene/Grass.tsx). */
+  grassTransmit: 0.3,
   /** Aerial perspective: distant land fades into the sky, warmer toward the sun. */
   haze: {
     color: "#c9e2f6", // also the sky's horizon colour, so land meets sky without a seam
@@ -181,11 +189,21 @@ export const ENV = {
     bottom: "#a9cde8",
     sunHalo: "#fff1d6",
   },
+  /** Clouds drawn by the sky shader and their shadows on the land (scene/clouds.ts). */
   clouds: {
-    crown: "#fffdf7", // sunlit tops
-    mid: "#f4f6fb",
-    edge: "#e4eaf6",
-    shade: [150, 160, 212] as [number, number, number], // cool lavender underside (rgb)
+    shade: [150, 160, 212] as [number, number, number], // cool lavender underside (rgb), mixed with the sky
+    altitude: 260, // metres: the cumulus sheet (also where shadows are cast from)
+    scale: 0.003, // noise frequency per metre (lower = bigger clouds)
+    warp: 0.45, // how much the shapes swirl (high = long streaks)
+    cover: 0.56, // noise level where cloud starts (higher = clearer sky)
+    softness: 0.1, // how gradually cloud edges thicken (small = crisp painted edges)
+    shadow: 0.42, // sunlight blocked under a thick cloud
+    wind: [5.5, 1.8] as [number, number], // drift, metres per second
+    cirrus: { altitude: 900, scale: 0.0011, amount: 0.16 }, // thin high streaks
+    sunStep: 70,
+    /** baked cloud field: texture size, half-widths (m) of the cumulus and cirrus windows, frames between bakes */
+    map: { size: 512, extent: 4000, cirrusExtent: 14000, every: 4 }, // metres sunward sampled for self-shadowing
+    bank: { base: 0.1, height: 0.3, width: 2.6 }, // horizon cumulus: lowest top, extra height of the towers (sky height, 0..1), towers around the sky
   },
   palette: {
     grassBase: "#2f6b39", // blade roots: deep, slightly blue green
@@ -206,6 +224,16 @@ export const ENV = {
     stoneShade: "#8e8fb3", // cool lavender patches in the cliffs' recesses
   },
   /** Gusts: bright bands of bent grass rolling across the meadows. */
+  /** Grass and flower patch (scene/Grass.tsx): cells per side, full density within `near` metres, share kept at the patch edge, 2-segment blades beyond `coarse` m. */
+  grassLod: { cells: 6, near: 18, far: 0.35, coarse: 22 },
+  /** Planar water reflection (High quality, scene/Water.tsx): re-rendered every Nth frame. */
+  reflection: { every: 2 },
+  /** far shadow cascade (scene/toonShading.ts cascadeShadow): map size, half-width (m), frames between redraws, recentre step (m) */
+  farShadow: { size: 2048, half: 220, every: 10, snap: 16 },
+  /** Instanced models (scene/instanceCulling.ts): always drawn within `keep` m; shadows reach at most `maxShadow` × height. */
+  cull: { keep: 20, maxShadow: 4 },
+  /** Resolution steps the world drops through while the frame rate stays low (World.tsx); 1 = full. */
+  adaptiveScale: [1, 0.85, 0.72, 0.6],
   wind: {
     scale: 0.045, // size of a gust (lower = broader)
     speed: [0.55, 0.32] as [number, number], // drift direction and speed (metres/s scaled)
@@ -240,16 +268,23 @@ export interface TimePreset {
   sun: [number, number];
   sunColor: string;
   sunIntensity: number;
-  hemi: [string, string, number]; // sky colour, ground colour, intensity
-  ambient: [string, number];
+  ground: string; // light bounced up from the ground, lighting undersides (sky probe, scene/skyLight.ts)
+  skyLight: number; // strength of the sky's light on every surface (shadowed sides are lit by this alone)
   sky: { top: string; mid: string; horizon: string; bottom: string; halo: string; warm: string };
-  tint: string; // multiplies grass, water, mountains
   clouds: string; // multiplies the cloud sprites
   emissive: number; // scales the soft self-light on foliage and characters
   stars: number; // 0..1
   lanterns: number; // 0..1 glow of path lanterns
   shafts: number; // 0..1 light shafts through trees (needs medium or high quality)
   bloom: number;
+  grade: Grade; // final colour grade, baked into a 3D LUT (scene/grade.ts)
+}
+/** Colour grade: per-channel tints for shadows and sunlit highlights, vibrance, S-curve amount. */
+export interface Grade {
+  shadows: [number, number, number];
+  highlights: [number, number, number];
+  vibrance: number;
+  contrast: number;
 }
 export const TIMES: Record<TimeOfDay, TimePreset> = {
   morning: {
@@ -257,80 +292,80 @@ export const TIMES: Record<TimeOfDay, TimePreset> = {
     sun: [22, 150],
     sunColor: "#fff0dc",
     sunIntensity: 2.7,
-    hemi: ["#cfe0ff", "#a4ae86", 0.95],
-    ambient: ["#e3ebff", 0.12],
+    ground: "#a4ae86",
+    skyLight: 0.95,
     sky: { top: "#3c7fe0", mid: "#7ab6f0", horizon: "#e2edf6", bottom: "#c3d6e6", halo: "#fff4e0", warm: "#ffe6c4" },
-    tint: "#fbf7f2",
     clouds: "#fffaf2",
     emissive: 1,
     stars: 0,
     lanterns: 0,
     shafts: 0.6,
     bloom: 0.5,
+    grade: { shadows: [0.95, 0.98, 1.06], highlights: [1.03, 1.01, 0.96], vibrance: 0.1, contrast: 0.12 },
   },
   day: {
     label: "Midday",
     sun: [46, 37],
     sunColor: "#ffeccc",
     sunIntensity: 3.1,
-    hemi: ["#b9cdff", "#9aa874", 1.0],
-    ambient: ["#dde6ff", 0.12],
+    ground: "#9aa874",
+    skyLight: 1.0,
     sky: { top: ENV.sky.top, mid: ENV.sky.mid, horizon: ENV.haze.color, bottom: ENV.sky.bottom, halo: ENV.sky.sunHalo, warm: ENV.haze.warm },
-    tint: "#ffffff",
     clouds: "#ffffff",
     emissive: 1,
     stars: 0,
     lanterns: 0,
     shafts: 0,
     bloom: ENV.post.bloom,
+    grade: { shadows: [0.93, 0.97, 1.08], highlights: [1.04, 1.01, 0.95], vibrance: 0.1, contrast: 0.16 },
   },
   golden: {
     label: "Golden hour",
     sun: [13, -58],
     sunColor: "#ffc98c",
     sunIntensity: 2.9,
-    hemi: ["#ffd8b8", "#8a8a6a", 0.85],
-    ambient: ["#ffe0c8", 0.1],
+    ground: "#8a8a6a",
+    skyLight: 0.85,
     sky: { top: "#3a6cc2", mid: "#8fb2dc", horizon: "#ffdcae", bottom: "#e6c6a2", halo: "#ffd28e", warm: "#ffb46e" },
-    tint: "#ffe6c8",
     clouds: "#ffdcbc",
     emissive: 0.85,
     stars: 0,
     lanterns: 0.3,
     shafts: 1,
     bloom: 0.62,
+    grade: { shadows: [0.92, 0.95, 1.1], highlights: [1.08, 1.0, 0.88], vibrance: 0.12, contrast: 0.18 },
   },
   dusk: {
     label: "Dusk",
     sun: [4, -78],
     sunColor: "#ff9c6e",
     sunIntensity: 1.7,
-    hemi: ["#9088c8", "#5a5060", 0.8],
-    ambient: ["#a89ad0", 0.12],
+    ground: "#5a5060",
+    skyLight: 0.8,
     sky: { top: "#28306e", mid: "#7a5c9e", horizon: "#ffa27e", bottom: "#ad7c8c", halo: "#ffb48c", warm: "#ff7d56" },
-    tint: "#d9b0b8",
     clouds: "#f0aaa4",
     emissive: 0.6,
     stars: 0.3,
     lanterns: 0.85,
     shafts: 0.7,
     bloom: 0.66,
+    grade: { shadows: [0.98, 0.92, 1.08], highlights: [1.06, 0.97, 0.92], vibrance: 0.08, contrast: 0.14 },
   },
   night: {
     label: "Night",
     sun: [52, 28], // the moon
     sunColor: "#8fa8ff",
     sunIntensity: 0.5,
-    hemi: ["#30407a", "#121828", 0.48],
-    ambient: ["#7080c0", 0.12],
+    ground: "#121828",
+    skyLight: 0.8,
     sky: { top: "#050a22", mid: "#112044", horizon: "#2c3e6e", bottom: "#18223e", halo: "#d4e2ff", warm: "#4e64a0" },
-    tint: "#5e6ea2",
     clouds: "#4f5c88",
     emissive: 0.35,
     stars: 1,
     lanterns: 1,
     shafts: 0,
     bloom: 0.72,
+    grade: { shadows: [0.9, 0.96, 1.12], highlights: [1.0, 1.0, 1.02], vibrance: 0.04, contrast: 0.1 },
   },
 };
 
