@@ -199,10 +199,10 @@ function InstancedPart({ part, items, scale, shadows, cull }: { part: Part; item
   );
 }
 
-export function ModelInstances({ url, items, height, shadows, tint }: { url: string; items: Placement[]; height: number; shadows: boolean; tint?: string }) {
+export function ModelInstances({ url, items, height, shadows, tint, band }: { url: string; items: Placement[]; height: number; shadows: boolean; tint?: string; band?: [number, number] }) {
   const { parts, scale } = useParts(url, height, tint);
   const bounds = useMemo(() => modelBounds(parts.map((p) => p.geometry)), [parts]);
-  const cull = useInstanceCulling(items, scale, bounds);
+  const cull = useInstanceCulling(items, scale, bounds, band);
   if (!items.length) return null;
   return (
     <>

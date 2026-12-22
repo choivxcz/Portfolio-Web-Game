@@ -227,6 +227,7 @@ export const ENV = {
   },
   /** Gusts: bright bands of bent grass rolling across the meadows. */
   /** Grass and flower patch (scene/Grass.tsx): cells per side, full density within `near` metres, share kept at the patch edge, 2-segment blades beyond `coarse` m. */
+  houseLod: 55, // metres: farther townhouses draw the plain-roof model
   grassLod: { cells: 6, near: 18, far: 0.35, coarse: 22 },
   /** Planar water reflection (High quality, scene/Water.tsx): re-rendered every Nth frame. */
   reflection: { every: 2 },

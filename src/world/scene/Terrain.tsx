@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 import { WORLD_SIZE } from "../config";
+import { REFRACT_LAYER } from "./Water";
 import type { TerrainData } from "../terrain";
 
 /** The ground: one indexed grid mesh with painted vertex colours. */
@@ -86,5 +87,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, stone, rock);`,
     return m;
   }, []);
 
-  return <mesh geometry={geometry} material={material} receiveShadow={shadows} />;
+  // also on the water's refraction layer: the lake bed seen through the surface (Water.tsx)
+  return <mesh geometry={geometry} material={material} receiveShadow={shadows} onUpdate={(m) => m.layers.enable(REFRACT_LAYER)} />;
 }

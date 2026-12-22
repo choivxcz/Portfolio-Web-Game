@@ -58,8 +58,8 @@ export function Avatar({ shadows }: { shadows: boolean }) {
         new THREE.MeshToonMaterial({
           color: src.color.clone().multiplyScalar(1.08),
           map: src.map,
-          // a little self-light so the shaded side stays soft and readable, like a lit character
-          emissive: new THREE.Color("#2a2433"),
+          // no self-light: the shaded side is lit by the sky probe like the rest of the world
+          // (SkyLight.tsx), so characters warm at sunset and cool at night with their surroundings
         }),
       );
       m.defines = { ...m.defines, TOON_SOFTNESS: "0.02" };

@@ -119,13 +119,21 @@ How to read this:
 - **Not tested on phones or on any GPU besides the Intel UHD.**
 - High at fixed resolution is below the baseline (section 14).
 - Cloud shadows are large and soft. Clouds are bigger than the view, so a passing cloud dims the whole scene rather than casting distinct patches.
-- No mesh LODs, no water refraction, no GTAO (N8AO kept, as decided).
-- Characters still use their own light, not the shared model.
+- No GTAO (N8AO kept, as decided). Only townhouses have an LOD; other buildings are single-detail.
+- Water refraction shows only the terrain (lake bed), not props or characters under the surface, and runs on High only.
+- At night the player character is lit by the moon like everything else, so it reads darker than before.
 - Any re-exported Blender model must be compressed again (the command is in `kit.export`'s docstring).
 
 ## 18. Recommended next improvements
 1. **Post-processing cost on High:** N8AO at a lower sample count or quarter resolution, and MSAA 2 instead of 4. In the ablations these gave +30–40% fps.
-2. **House LOD:** meshopt-simplified LOD1 beyond about 60 m (houses are about 51k triangles each).
-3. **Water:** two scrolling stylized normal maps, plus a cheap depth tint.
-4. **Characters:** move them onto the shared light model.
-5. **Fog constants as uniforms:** this would stop shader recompiles when the time of day changes.
+2. **Fog constants as uniforms:** this would stop shader recompiles when the time of day changes.
+
+## Addendum (2026-12-23): follow-up items
+
+| Item | What was done | Measured (High, day, fixed res, Intel UHD) | Evidence |
+|---|---|---|---|
+| **House LOD** | `townhouse.py --lod` builds `townhouse-{red,blue}-lod.glb`: one tile-coloured slab per roof slope, no stone-by-stone walls, no ivy (316 KB vs ~1.5 MB). `useInstanceCulling` takes a distance `band`; each house draws the full model under `ENV.houseLod` (55 m) and the LOD past it, never both. | Triangles 4.44M → 3.75M (spawn), 4.25M → 3.48M (village), 4.21M → 3.38M (lake town). fps unchanged within noise (this GPU is limited by post-processing). | `next-2026-12-23-houselod-spawn-vista.png` (far houses look the same as before) |
+| **Water normals + refraction** | Tiling ripple normal texture, two scrolling layers. On High, a half-resolution render of the terrain only (layer 5) below the water plane, distorted by the normals and tinted by depth. Skipped when no water is on screen. | fps: spawn 11.1 → 12.4, lake town 14.5 → 12.9: within the ±10% noise band; no new console errors. | `next-2026-12-23-water-{before,after}-laketown.png` |
+| **Characters on shared lighting** | The avatar's built-in emissive fill is removed; the sky light probe lights its shaded side like every other toon material. | No measurable cost (one material change). | `next-2026-12-23-character-{day,night}.png` |
+
+Build: `tsc --noEmit` and `npm run build` pass. Still untested: phones and any GPU other than the Intel UHD.

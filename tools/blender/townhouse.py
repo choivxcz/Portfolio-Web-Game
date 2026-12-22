@@ -25,6 +25,9 @@ from kit import arch_cutter, box, cut, cyl, export, finish, lathe, lin, material
 
 OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
 PREVIEW = "--preview" in sys.argv
+# --lod: the far version (the game swaps to it past ~55 m): plain roof slabs instead of single
+# tiles, no stone-by-stone walls, no ivy. Same outline and colours, a fraction of the triangles.
+LOD = "--lod" in sys.argv
 rng = random.Random(11)
 
 W, D = 6.0, 5.0  # stone ground floor footprint
@@ -104,6 +107,8 @@ def hole_half_width(op, z):
 
 def stone_walls(mat, openings):
     """Coursed stones on all four walls; openings maps a wall index to arched holes in it."""
+    if LOD:
+        return None  # the wall core carries the stone colour instead
     bm = bmesh.new()
     course_h = 0.36
     sides = [((-W / 2, -D / 2), (W / 2, -D / 2), (0, -1)), ((W / 2, -D / 2), (W / 2, D / 2), (1, 0)), ((W / 2, D / 2), (-W / 2, D / 2), (0, 1)), ((-W / 2, D / 2), (-W / 2, -D / 2), (-1, 0))]
@@ -238,6 +243,14 @@ def tile_roof(M):
     y0, y1 = -D2 / 2 - OH, D2 / 2 + OH
     tw, tl, step = 0.3, 0.44, 0.3
     for s in (-1, 1):
+        if LOD:  # one slab per slope, tile-coloured, in place of the tiles
+            for u0, u1 in ((0, HK / math.cos(PITCH)), (HK / math.cos(PITCH), ROOF_LEN)):
+                h0, z0, a = roof_at(u0 + 1e-4)
+                h1, z1, _ = roof_at(u1)
+                n = Vector((s * math.sin(a), 0, math.cos(a)))
+                c = Vector((s * (h0 + h1) / 2, 0, (z0 + z1) / 2)) + n * 0.12
+                box((u1 - u0 + 0.05, y1 - y0, 0.16), tuple(c), M["tile"], bevel=0, rot=(0, s * a, 0))
+            continue
         bm = bmesh.new()
         u, row = ROOF_LEN - 0.12, 0
         while u > 0.15:
@@ -310,6 +323,8 @@ def dormer(M, y):
 
 def ivy(M, path, density=6, spread=0.22, hang=0.0):
     """Clumps of ivy leaves along a path of points; `hang` drapes strands down from it."""
+    if LOD:
+        return
     pts = []
     for (ax, ay, az), (bx, by, bz) in zip(path, path[1:]):
         n = max(1, int(math.dist((ax, ay, az), (bx, by, bz)) * density))
@@ -358,7 +373,7 @@ def build(roof, roof_dark):
 
     # ── ground floor: plinth, mortar core, coursed stone with a door, shop window, side window
     box((W + 0.4, D + 0.4, G0), (0, 0, G0 / 2), M["stone_light"], bevel=0.05)
-    core = box((W - 0.05, D - 0.05, GH), (0, 0, G0 + GH / 2), M["mortar"], bevel=0)
+    core = box((W - 0.05, D - 0.05, GH), (0, 0, G0 + GH / 2), M["stone" if LOD else "mortar"], bevel=0)
     dx, wx = -1.45, 1.35
     stone_walls(M["stone"], {
         0: [(dx + W / 2, 0.98, G0, G0 + 1.9, 0.95), (wx + W / 2, 0.92, G0 + 0.6, G0 + 1.95, 0.92)],
@@ -539,7 +554,7 @@ def shot(path, cam_loc, target, lens):
 for name, roof, roof_dark in (("townhouse-red", "#b65a3c", "#8f4430"), ("townhouse-blue", "#56758c", "#3f5869")):
     build(roof, roof_dark)
     tint_all(TINT, rng)
-    export(os.path.join(OUT, f"{name}.glb"), ao=0.45, export_vertex_color="ACTIVE", export_texcoords=False)
+    export(os.path.join(OUT, f"{name}{'-lod' if LOD else ''}.glb"), ao=0.45, export_vertex_color="ACTIVE", export_texcoords=False)
 if PREVIEW:  # the blue house, on a short street
     neighbours()
     soft_render_setup()

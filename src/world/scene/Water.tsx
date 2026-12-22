@@ -55,6 +55,10 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform sampler2D uRefl;
 uniform float uUseRefl;
+uniform sampler2D uRefr; // the lake bed alone, seen from the camera (High only)
+uniform float uUseRefr;
+uniform vec2 uScreen;
+uniform sampler2D uNormals; // tiling ripple normals (xy in rg)
 varying float vWave;
 uniform vec3 uLight; // sun + sky, relative to midday (SkyLight.tsx)
 ${CLOUD_GLSL}
@@ -72,6 +76,10 @@ void main(){
     cos(p.x * 0.31 + t * 1.1) * 0.05 + cos((p.x + p.y) * 0.83 + t * 1.6) * 0.035 + cos(p.x * 2.1 - t * 2.3) * 0.015,
     1.0,
     cos(p.y * 0.37 - t * 0.9) * 0.05 + cos((p.x - p.y) * 0.71 - t * 1.3) * 0.035 + cos(p.y * 2.4 + t * 2.1) * 0.015));
+  // fine ripples: two normal-map layers drifting across each other, so close-up water isn't uniform
+  vec2 r1 = texture2D(uNormals, p * 0.09 + vec2(t * 0.021, t * 0.013)).rg * 2.0 - 1.0;
+  vec2 r2 = texture2D(uNormals, p * 0.23 + vec2(-t * 0.017, t * 0.029)).rg * 2.0 - 1.0;
+  n = normalize(n + vec3(r1.x + r2.x * 0.6, 0.0, r1.y + r2.y * 0.6) * 0.11);
   vec3 viewDir = normalize(cameraPosition - vWorld);
   float fres = 0.08 + 0.92 * pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
 
@@ -83,6 +91,14 @@ void main(){
   float web = abs(sin(cp.x + sin(cp.y * 1.3 + t * 0.8) * 1.2) * sin(cp.y + sin(cp.x * 1.1 - t * 0.7) * 1.2));
   float caustic = smoothstep(0.82, 0.98, 1.0 - web);
   body += vec3(0.32, 0.36, 0.28) * caustic * (1.0 - smoothstep(0.2, 2.6, depth));
+  if (uUseRefr > 0.5) {
+    // refraction: the bed, bent by the ripples, fading into the water's colour with depth.
+    // The bed is already lit, so undo the uLight applied to the whole surface below.
+    vec2 suv = gl_FragCoord.xy / uScreen + n.xz * 0.05 * smoothstep(0.0, 1.2, depth);
+    vec3 bed = texture2D(uRefr, suv).rgb / max(uLight, vec3(0.05));
+    vec3 tinted = bed * mix(vec3(1.0), uShallow * 1.6, 0.45) + vec3(0.32, 0.36, 0.28) * caustic * 0.5;
+    body = mix(tinted, body, smoothstep(0.25, 3.2, depth));
+  }
 
   // what the surface reflects: the real scene on High, otherwise the sky gradient
   vec3 r = reflect(-viewDir, n);
@@ -119,6 +135,8 @@ void main(){
 
   // clearer in the shallows, so the bed shows through
   float alpha = mix(0.46, 0.95, smoothstep(0.0, 2.6, depth));
+  // with refraction the bed is drawn here; keep a little see-through for piers and rocks in the water
+  alpha = mix(alpha, mix(0.8, 0.97, smoothstep(0.0, 2.6, depth)), uUseRefr);
   alpha = max(alpha, foam * 0.9);
   col *= uLight;
   gl_FragColor = vec4(col, alpha);
@@ -137,6 +155,109 @@ function waterPools() {
       if (wet) out.push(new THREE.Sphere(new THREE.Vector3(x + step / 2, WATER_LEVEL, z + step / 2), step * 0.71));
     }
   return out;
+}
+
+/** Camera layer holding only what is seen through the water (the terrain): the refraction pass. */
+export const REFRACT_LAYER = 5;
+
+/**
+ * Tiling ripple normals (256², rg = slope), built once from a sum of tiling waves.
+ * Stored as slopes so the shader just adds them to the wave normal.
+ */
+let ripples: THREE.DataTexture | null = null;
+function rippleNormals() {
+  if (ripples) return ripples;
+  const N = 256;
+  const h = new Float32Array(N * N);
+  const TAU = Math.PI * 2;
+  // integer frequencies keep every wave periodic over the tile, so it repeats without seams
+  const waves = [[3, 1, 0.0, 1], [1, 4, 1.3, 0.8], [5, -2, 2.1, 0.5], [-3, 6, 0.7, 0.35], [7, 5, 4.2, 0.25], [-9, 4, 3.3, 0.18], [11, -8, 5.1, 0.12]];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      let v = 0;
+      for (const [fx, fy, ph, a] of waves) v += a * Math.sin(TAU * (fx * x + fy * y) / N + ph);
+      h[y * N + x] = v;
+    }
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x - 1 + N) % N)];
+      const dy = h[((y + 1) % N) * N + x] - h[((y - 1 + N) % N) * N + x];
+      const k = (y * N + x) * 4;
+      data[k] = Math.max(0, Math.min(255, 128 + dx * 160));
+      data[k + 1] = Math.max(0, Math.min(255, 128 + dy * 160));
+      data[k + 2] = 255;
+      data[k + 3] = 255;
+    }
+  ripples = new THREE.DataTexture(data, N, N);
+  ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
+  ripples.magFilter = THREE.LinearFilter;
+  ripples.minFilter = THREE.LinearMipmapLinearFilter;
+  ripples.generateMipmaps = true;
+  ripples.needsUpdate = true;
+  return ripples;
+}
+
+/**
+ * Refraction (High only): the terrain alone, from the real camera, into a half-size target
+ * every few frames, clipped to what lies below the water. The water samples it bent by its
+ * ripples. Only the bed is drawn (REFRACT_LAYER), so this is one draw call, not a second scene.
+ */
+function useRefraction(enabled: boolean, material: THREE.ShaderMaterial) {
+  const { gl, scene, camera, size } = useThree();
+  const state = useMemo(() => {
+    if (!enabled) return null;
+    return {
+      target: new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }),
+      plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), WATER_LEVEL + 0.3),
+      pools: waterPools(),
+      frustum: new THREE.Frustum(),
+      m4: new THREE.Matrix4(),
+      lights: [] as THREE.Object3D[],
+      lastScan: -1,
+      frame: 0,
+    };
+  }, [enabled]);
+  useEffect(() => {
+    if (!state) return;
+    const dpr = gl.getPixelRatio();
+    state.target.setSize(Math.max(1, Math.round(size.width * dpr * 0.5)), Math.max(1, Math.round(size.height * dpr * 0.5)));
+  }, [state, gl, size]);
+  useEffect(() => () => state?.target.dispose(), [state]);
+  useEffect(() => {
+    material.uniforms.uUseRefr.value = state ? 1 : 0;
+    material.uniforms.uRefr.value = state ? state.target.texture : null;
+  }, [state, material]);
+  useFrame(({ clock }) => {
+    if (!state) return;
+    const cam = camera as THREE.PerspectiveCamera;
+    if (cam.position.y < WATER_LEVEL + 0.2) return;
+    state.frustum.setFromProjectionMatrix(state.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    if (!state.pools.some((s) => state.frustum.intersectsSphere(s))) return;
+    gl.getDrawingBufferSize(material.uniforms.uScreen.value);
+    if (state.frame++ % ENV.reflection.every !== 0) return;
+    // lights must share the layer to light the bed (scanned every couple of seconds)
+    if (clock.elapsedTime - state.lastScan > 2) {
+      state.lastScan = clock.elapsedTime;
+      scene.traverse((o) => {
+        if ((o as THREE.Light).isLight) o.layers.enable(REFRACT_LAYER);
+      });
+    }
+    const mask = cam.layers.mask;
+    const prevTarget = gl.getRenderTarget();
+    const prevClip = gl.clippingPlanes;
+    const prevShadow = gl.shadowMap.autoUpdate;
+    gl.shadowMap.autoUpdate = false;
+    gl.clippingPlanes = [state.plane];
+    cam.layers.set(REFRACT_LAYER);
+    gl.setRenderTarget(state.target);
+    gl.clear();
+    gl.render(scene, cam);
+    cam.layers.mask = mask;
+    gl.setRenderTarget(prevTarget);
+    gl.clippingPlanes = prevClip;
+    gl.shadowMap.autoUpdate = prevShadow;
+  });
 }
 
 /** Mirrored-camera render of the scene for the water's reflection (High quality only). */
@@ -243,12 +364,17 @@ export function Water({ heightTex, n, reflect }: { heightTex: THREE.DataTexture;
           uRefl: { value: null },
           uUseRefl: { value: 0 },
           uReflMatrix: { value: new THREE.Matrix4() },
+          uRefr: { value: null },
+          uUseRefr: { value: 0 },
+          uScreen: { value: new THREE.Vector2(1, 1) },
+          uNormals: { value: rippleNormals() },
           uWaves: { value: new THREE.Vector4(ENV.waves.height, ENV.waves.length, ENV.waves.speed, ENV.waves.fullDepth) },
         },
       }),
     [heightTex, n],
   );
   useReflection(reflect, material);
+  useRefraction(reflect, material);
   useFrame((_, dt) => {
     material.uniforms.uTime.value += dt;
   });

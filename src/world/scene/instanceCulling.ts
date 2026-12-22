@@ -17,7 +17,8 @@ import { SUN_DIR } from "./Sky";
  * Visible copies are packed to the front of each mesh's matrix buffer and `count` is set,
  * so the GPU draws only those. Nothing is uploaded unless the visible set changes.
  */
-export function useInstanceCulling(items: Placement[], scale: number, bounds: THREE.Sphere) {
+/** `band` = [near, far) metres from the camera: an instance outside it is hidden (LOD swaps). */
+export function useInstanceCulling(items: Placement[], scale: number, bounds: THREE.Sphere, band?: [number, number]) {
   const meshes = useRef(new Set<THREE.InstancedMesh>());
   const dirty = useRef(true);
   const data = useMemo(() => {
@@ -47,7 +48,9 @@ export function useInstanceCulling(items: Placement[], scale: number, bounds: TH
     const keep2 = ENV.cull.keep * ENV.cull.keep;
     let n = 0;
     data.spheres.forEach((sp, i) => {
-      let show = sp.center.distanceToSquared(camera.position) < keep2 || frustum.intersectsSphere(sp);
+      const d2 = sp.center.distanceToSquared(camera.position);
+      if (band && (d2 < band[0] * band[0] || d2 >= band[1] * band[1])) return;
+      let show = d2 < keep2 || frustum.intersectsSphere(sp);
       if (!show) {
         const len = sp.radius * 2 * per;
         s.center.set(sp.center.x - (SUN_DIR.x / flat) * len, sp.center.y, sp.center.z - (SUN_DIR.z / flat) * len);
