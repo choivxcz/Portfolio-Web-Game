@@ -1,4 +1,4 @@
-import { BRIDGE, ENV, ISLAND, LANDMARKS, lakeAmount, PATHS, PATH_WIDTH, PLAY_CENTER, PLAY_RADIUS, STREAM, WATER_LEVEL, WORLD_SIZE, type Vec2 } from "./config";
+import { BRIDGE, CITY_BRIDGE, ENV, ISLAND, LANDMARKS, lakeAmount, PATHS, PATH_WIDTH, PLAY_CENTER, PLAY_RADIUS, STREAM, WATER_LEVEL, WORLD_SIZE, type Vec2 } from "./config";
 import { createNoise, fbm, lerp, smoothstep } from "./noise";
 import { GROVES, HOUSES, PROPS, WINDMILL, facing } from "./layout";
 
@@ -143,21 +143,41 @@ export function sample(x: number, z: number, pads = true): Sample {
 
 export const terrainHeight = (x: number, z: number) => sample(x, z).h;
 
-/* ── Bridge deck and walkability ── */
+/* ── Bridge decks and walkability ── */
+/** A walkable deck from ground point a to b: rises evenly end to end, plus an arch `hump` mid-span. */
+function deckSpan(a: Vec2, b: Vec2, width: number, hump: number) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const c = (b[0] - a[0]) / len;
+  const s = (b[1] - a[1]) / len;
+  const ha = terrainHeight(a[0], a[1]);
+  const hb = terrainHeight(b[0], b[1]);
+  return {
+    ha,
+    hb,
+    at(x: number, z: number): number | null {
+      const dx = x - (a[0] + b[0]) / 2;
+      const dz = z - (a[1] + b[1]) / 2;
+      const u = dx * c + dz * s;
+      if (Math.abs(u) > len / 2 || Math.abs(-dx * s + dz * c) > width / 2) return null;
+      return lerp(ha, hb, u / len + 0.5) + hump * (1 - ((2 * u) / len) ** 2) + 0.15;
+    },
+  };
+}
 const bc = Math.cos(BRIDGE.angle);
 const bs = Math.sin(BRIDGE.angle);
-const bEndA = terrainHeight(BRIDGE.x - (bc * BRIDGE.length) / 2, BRIDGE.z - (bs * BRIDGE.length) / 2);
-const bEndB = terrainHeight(BRIDGE.x + (bc * BRIDGE.length) / 2, BRIDGE.z + (bs * BRIDGE.length) / 2);
+const STREAM_DECK = deckSpan(
+  [BRIDGE.x - (bc * BRIDGE.length) / 2, BRIDGE.z - (bs * BRIDGE.length) / 2],
+  [BRIDGE.x + (bc * BRIDGE.length) / 2, BRIDGE.z + (bs * BRIDGE.length) / 2],
+  BRIDGE.width,
+  1.1,
+);
+const CITY_DECK = deckSpan(CITY_BRIDGE.from, CITY_BRIDGE.to, CITY_BRIDGE.width, 0);
+/** Ground heights at the lake-town bridge's shore (a) and island (b) ends. */
+export const cityBridgeEnds = { a: CITY_DECK.ha, b: CITY_DECK.hb };
+/** Height of a bridge deck at (x, z), or null off every bridge. */
 export function bridgeDeck(x: number, z: number): number | null {
-  const dx = x - BRIDGE.x;
-  const dz = z - BRIDGE.z;
-  const u = dx * bc + dz * bs;
-  const v = -dx * bs + dz * bc;
-  if (Math.abs(u) > BRIDGE.length / 2 || Math.abs(v) > BRIDGE.width / 2) return null;
-  const t = u / BRIDGE.length + 0.5;
-  return lerp(bEndA, bEndB, t) + 1.1 * (1 - (2 * u / BRIDGE.length) ** 2) + 0.15;
+  return STREAM_DECK.at(x, z) ?? CITY_DECK.at(x, z);
 }
-export const bridgeEnds = { a: bEndA, b: bEndB };
 
 /**
  * Floors of the landmark buildings (their stone platforms and steps), so the explorer

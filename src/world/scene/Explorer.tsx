@@ -251,12 +251,12 @@ export function Explorer({ colliders }: { colliders: Collider[] }) {
     // follow the ground, not the jump, so the camera doesn't bob
     const target = new THREE.Vector3(player.x, (ground.current ?? player.y) + 1.5 + player.air * 0.35, player.z);
     let dist = v.dist;
-    for (let s = 1; s <= 8; s++) {
-      const t = (s / 8) * dist;
+    for (let s = 1; s <= 14; s++) {
+      const t = (s / 14) * dist;
       const px = target.x + Math.sin(v.yaw) * Math.cos(v.elev) * t;
       const pz = target.z + Math.cos(v.yaw) * Math.cos(v.elev) * t;
-      if (near(px, pz).some((c) => c.r > 1.5 && Math.hypot(px - c.x, pz - c.z) < c.r)) {
-        dist = Math.max(4, t - 1);
+      if (near(px, pz).some((c) => (c.cam || c.r > 1.5) && Math.hypot(px - c.x, pz - c.z) < c.r + (c.cam ? 0.9 : 0))) {
+        dist = Math.max(2.2, t - 1); // close in for the lake town's narrow lanes
         break;
       }
     }

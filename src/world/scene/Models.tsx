@@ -193,8 +193,10 @@ function InstancedPart({ part, items, scale, shadows, cull }: { part: Part; item
   };
   return (
     <>
-      <instancedMesh ref={both(ref)} args={[part.geometry, part.material, items.length]} castShadow={shadows} receiveShadow={shadows && !part.leafy} customDepthMaterial={part.depth} />
-      {showOutline && <instancedMesh ref={both(shell)} args={[part.geometry, part.outline, items.length]} userData={{ noReflect: true }} />}
+      {/* useInstanceCulling culls per instance; three's whole-mesh test would use a bounding
+          sphere computed while the culler had hidden every instance (count 0 → empty sphere) */}
+      <instancedMesh ref={both(ref)} args={[part.geometry, part.material, items.length]} castShadow={shadows} receiveShadow={shadows && !part.leafy} customDepthMaterial={part.depth} frustumCulled={false} />
+      {showOutline && <instancedMesh ref={both(shell)} args={[part.geometry, part.outline, items.length]} userData={{ noReflect: true }} frustumCulled={false} />}
     </>
   );
 }

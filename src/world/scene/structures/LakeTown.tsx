@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import * as THREE from "three";
-import { CITY_BRIDGE, ISLAND } from "../../config";
+import { CITY_BRIDGE, ISLAND, TOWN_SCALE as S } from "../../config";
+import { cityBridgeEnds } from "../../terrain";
+import type { Collider } from "../../scatter";
 import { withDetail } from "./detail";
 import { MAT, archGeometry } from "./parts";
 import { bannerTexture, clothMaterial } from "./Ornaments";
@@ -33,13 +35,16 @@ function Flag({ size = 1, ...props }: { size?: number; position?: [number, numbe
 /**
  * An original walled town on the lake island: a crenellated ring wall with round
  * towers and a gatehouse, half-timbered houses around a fountain plaza, a tall
- * cathedral with a spire, windmills on the shore, and a long arched bridge.
- * Scenery only (the island isn't walkable).
+ * citadel, windmills on the towers, and an arched bridge from the village plateau.
+ * Walkable: across the bridge, through the gate, round the plaza and the lanes behind
+ * the houses. Walls, towers and gate are modelled at WALL_R etc. and drawn at TOWN_SCALE.
  */
 const WALL_R = 14.5;
 const WALL_H = 4.6;
 const GATE = Math.atan2(CITY_BRIDGE.to[1] - ISLAND.z, CITY_BRIDGE.to[0] - ISLAND.x);
 const NORTH = -Math.PI / 2;
+/** Radius of the ring of houses round the plaza (world metres, houses are not scaled). */
+const HOUSE_RING = 16.5;
 const ang = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const at = (a: number, r: number): [number, number] => [Math.cos(a) * r, Math.sin(a) * r];
 /** Yaw that turns local +z toward the direction (cos a, sin a). */
@@ -264,7 +269,7 @@ function Pier({ a }: { a: number }) {
     return g;
   }, []);
   const deckY = 0.75 - ISLAND.h; // just above the water (the group sits at the island's height)
-  const [x, z] = at(a, 17.5);
+  const [x, z] = at(a, ISLAND.r * 0.93);
   return (
     <group position={[x, 0, z]} rotation={[0, face(a), 0]}>
       <mesh material={MAT.wood} position={[0, deckY, 4.5]} castShadow receiveShadow>
@@ -315,39 +320,46 @@ function Pier({ a }: { a: number }) {
 function TownBridge() {
   const [ax, az] = CITY_BRIDGE.from;
   const [bx, bz] = CITY_BRIDGE.to;
+  const { a: ha, b: hb } = cityBridgeEnds;
   const len = Math.hypot(bx - ax, bz - az);
   const yaw = Math.atan2(bz - az, bx - ax);
-  const spans = Math.max(4, Math.round(len / 5)); // one arch every ~5 m
-  const arch = useMemo(() => archGeometry(len / spans + 0.4, 3.4, 3.2, len / spans - 1.6), [len]);
+  const pitch = Math.atan2(hb - ha, len);
+  const spans = Math.max(3, Math.round(len / 5.5)); // one arch every ~5.5 m
+  const deckAt = (u: number) => ha + (hb - ha) * (u / len + 0.5); // u: -len/2 … len/2
+  const H = Math.max(ha, hb) + 6; // piers reach down past the lake bed
+  const arch = useMemo(() => archGeometry(len / spans + 0.4, H, 3.2, len / spans - 1.6), [len, spans, H]);
   return (
     <group position={[(ax + bx) / 2, 0, (az + bz) / 2]} rotation={[0, -yaw, 0]}>
-      {Array.from({ length: spans }, (_, i) => (
-        <mesh key={i} geometry={arch} material={MAT.stone} position={[-len / 2 + (i + 0.5) * (len / spans), -1.2, 0]} castShadow receiveShadow />
-      ))}
-      <mesh material={MAT.stoneWarm} position={[0, 2.35, 0]} castShadow receiveShadow>
-        <boxGeometry args={[len + 1, 0.4, 3.4]} />
-      </mesh>
-      {[-1, 1].map((s) => (
-        <mesh key={s} material={MAT.stone} position={[0, 2.9, s * 1.55]} castShadow>
-          <boxGeometry args={[len + 1, 0.7, 0.3]} />
+      {Array.from({ length: spans }, (_, i) => {
+        const u = -len / 2 + (i + 0.5) * (len / spans);
+        return <mesh key={i} geometry={arch} material={MAT.stone} position={[u, deckAt(u) - 0.25 - H, 0]} castShadow receiveShadow />;
+      })}
+      <group position={[0, (ha + hb) / 2, 0]} rotation={[0, 0, pitch]}>
+        <mesh material={MAT.stoneWarm} position={[0, -0.05, 0]} castShadow receiveShadow>
+          <boxGeometry args={[len + 1, 0.4, 3.4]} />
         </mesh>
-      ))}
-      {/* lamp posts along both railings, one over every pier */}
-      {Array.from({ length: spans + 1 }, (_, i) => -len / 2 + (i * len) / spans).flatMap((x) =>
-        [-1, 1].map((s) => (
-          <group key={`${x}${s}`} position={[x, 3.25, s * 1.55]}>
-            <mesh material={MAT.woodDark} position={[0, 0.6, 0]}>
-              <cylinderGeometry args={[0.06, 0.08, 1.2, 6]} />
-            </mesh>
-            <mesh material={MAT.glow} position={[0, 1.35, 0]}>
-              <boxGeometry args={[0.28, 0.36, 0.28]} />
-            </mesh>
-            <mesh material={MAT.gold} position={[0, 1.62, 0]}>
-              <coneGeometry args={[0.24, 0.2, 4]} />
-            </mesh>
-          </group>
-        )),
-      )}
+        {[-1, 1].map((s) => (
+          <mesh key={s} material={MAT.stone} position={[0, 0.5, s * 1.55]} castShadow>
+            <boxGeometry args={[len + 1, 0.7, 0.3]} />
+          </mesh>
+        ))}
+        {/* lamp posts along both railings, one over every pier */}
+        {Array.from({ length: spans + 1 }, (_, i) => -len / 2 + (i * len) / spans).flatMap((x) =>
+          [-1, 1].map((s) => (
+            <group key={`${x}${s}`} position={[x, 0.85, s * 1.55]}>
+              <mesh material={MAT.woodDark} position={[0, 0.6, 0]}>
+                <cylinderGeometry args={[0.06, 0.08, 1.2, 6]} />
+              </mesh>
+              <mesh material={MAT.glow} position={[0, 1.35, 0]}>
+                <boxGeometry args={[0.28, 0.36, 0.28]} />
+              </mesh>
+              <mesh material={MAT.gold} position={[0, 1.62, 0]}>
+                <coneGeometry args={[0.24, 0.2, 4]} />
+              </mesh>
+            </group>
+          )),
+        )}
+      </group>
     </group>
   );
 }
@@ -355,11 +367,11 @@ function TownBridge() {
 /** Houses in a ring around the plaza, leaving the gate street and the citadel clear (drawn by Houses). */
 export const LAKE_TOWN_HOUSES = (() => {
     const out: { x: number; z: number; yaw: number; roof: "red" | "blue"; w: number; d: number }[] = [];
-    const n = 11;
+    const n = 14;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + 0.15;
-      if (ang(a, GATE) < 0.5 || ang(a, NORTH) < 0.9) continue;
-      const [lx, lz] = at(a, 9.4);
+      if (ang(a, GATE) < 0.4 || ang(a, NORTH) < 0.75) continue; // gate street; the citadel
+      const [lx, lz] = at(a, HOUSE_RING);
       out.push({ x: ISLAND.x + lx, z: ISLAND.z + lz, yaw: face(a + Math.PI), roof: i % 4 === 0 ? "blue" : "red", w: 4.2, d: 4.0 });
     }
     return out;
@@ -374,8 +386,8 @@ const model = (name: string) => `${import.meta.env.BASE_URL}models/blender/laket
 export function LakeTownModels({ shadows }: { shadows: boolean }) {
   const { towers, gates } = useMemo(() => {
     const place = (a: number) => {
-      const [x, z] = at(a, WALL_R);
-      return { x: ISLAND.x + x, y: ISLAND.h, z: ISLAND.z + z, s: 1, ry: 0, variant: 0 };
+      const [x, z] = at(a, WALL_R * S);
+      return { x: ISLAND.x + x, y: ISLAND.h, z: ISLAND.z + z, s: S, ry: 0, variant: 0 };
     };
     return {
       towers: Array.from({ length: 7 }, (_, i) => (i / 7) * Math.PI * 2 + 0.2).filter((a) => ang(a, GATE) > 0.5).map(place),
@@ -384,7 +396,7 @@ export function LakeTownModels({ shadows }: { shadows: boolean }) {
   }, []);
   return (
     <>
-      <ModelInstances url={model("citadel")} items={[{ x: ISLAND.x, y: ISLAND.h, z: ISLAND.z - 4, s: 1, ry: 0, variant: 0 }]} height={0} shadows={shadows} />
+      <ModelInstances url={model("citadel")} items={[{ x: ISLAND.x, y: ISLAND.h, z: ISLAND.z - 4 * S, s: S, ry: 0, variant: 0 }]} height={0} shadows={shadows} />
       <ModelInstances url={model("tower")} items={towers} height={0} shadows={shadows} />
       <ModelInstances url={model("gatetower")} items={gates} height={0} shadows={shadows} />
     </>
@@ -396,12 +408,52 @@ export function LakeTown() {
   return (
     <>
       <group position={[ISLAND.x, ISLAND.h, ISLAND.z]}>
-        <Walls />
-        <Citadel />
+        <group scale={S}>
+          <Walls />
+          <Citadel />
+        </group>
         <Pier a={GATE + 1.5} />
         <Pier a={GATE - 1.75} />
       </group>
       <TownBridge />
     </>
   );
+}
+
+/**
+ * Collision circles for the lake town: the ring wall (open at the gate), the gate's
+ * arch piers, towers, citadel, and the houses. World coordinates.
+ */
+export function lakeTownColliders(): Collider[] {
+  const out: Collider[] = [];
+  const R = WALL_R * S;
+  const halfGap = 0.18; // the wall lathe's gate gap is 0.36 rad
+  // r > 1.5 so the follow camera also stops at them (Explorer); centred inside the wall
+  for (let d = 0; d < 2 * Math.PI * R; d += 1.5) {
+    const a = d / R;
+    if (ang(a, GATE) < halfGap) continue;
+    const [x, z] = at(a, R + 0.45);
+    out.push({ x: ISLAND.x + x, z: ISLAND.z + z, r: 1.6 });
+  }
+  // arch piers either side of the gate passage (opening ±1.6, piers to ±2.7 in model units)
+  const t: [number, number] = [-Math.sin(GATE), Math.cos(GATE)];
+  for (const side of [-1, 1]) for (const off of [2.2, 2.6]) {
+    const [x, z] = at(GATE, R);
+    out.push({ x: ISLAND.x + x + t[0] * side * off * S, z: ISLAND.z + z + t[1] * side * off * S, r: 0.9 });
+  }
+  const towers = [...Array.from({ length: 7 }, (_, i) => (i / 7) * Math.PI * 2 + 0.2).filter((a) => ang(a, GATE) > 0.5), GATE - 0.27, GATE + 0.27];
+  for (const a of towers) {
+    const [x, z] = at(a, R);
+    out.push({ x: ISLAND.x + x, z: ISLAND.z + z, r: 2.05 * S });
+  }
+  // citadel: keep with corner turrets (half-width 5.2 + turrets), and the great hall behind
+  const rect = (cz: number, hw: number, hd: number) => {
+    for (let x = -hw; x <= hw; x += 1.2) for (const z of [cz - hd, cz + hd]) out.push({ x: ISLAND.x + x * S, z: ISLAND.z + z * S, r: 1.6 });
+    for (let z = cz - hd; z <= cz + hd; z += 1.2) for (const x of [-hw, hw]) out.push({ x: ISLAND.x + x * S, z: ISLAND.z + z * S, r: 1.6 });
+  };
+  rect(-4, 5.2, 5.2);
+  rect(-11.5, 3, 3);
+  for (const h of LAKE_TOWN_HOUSES) out.push({ x: h.x, z: h.z, r: Math.max(h.w, h.d) * 0.62 });
+  for (const c of out) c.cam = true;
+  return out;
 }

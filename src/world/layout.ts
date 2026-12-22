@@ -1,4 +1,4 @@
-import { LANDMARKS, PATHS, type LandmarkId } from "./config";
+import { ISLAND, LANDMARKS, PATHS, type LandmarkId } from "./config";
 import type { Collider } from "./scatter";
 
 /** Yaw that turns a model's local +z (its front) toward its approach point. */
@@ -36,7 +36,7 @@ export const PROPS: { model: string; x: number; z: number; yaw: number; height: 
   { model: "stall-bench", x: -9.5, z: -61.5, yaw: 0.5, height: 0.9, r: 0.5, len: 1.4 },
   { model: "cart", x: -12, z: -42, yaw: 1.9, height: 1.8, r: 1.3, len: 1.0 },
   { model: "cart", x: 20, z: -62, yaw: -2.4, height: 1.8, r: 1.3, len: 1.0 },
-  { model: "fountain-round-detail", x: 60, z: -82, yaw: 0, height: 2.4, r: 0 },
+  { model: "fountain-round-detail", x: ISLAND.x, z: ISLAND.z + 10, yaw: 0, height: 2.4, r: 2.6 }, // lake town plaza
 ];
 
 /** Small groves of trees in the open meadows (centres; see scatterTrees). */

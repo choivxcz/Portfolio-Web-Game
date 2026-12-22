@@ -16,6 +16,8 @@ export interface Collider {
   x: number;
   z: number;
   r: number;
+  /** Also keeps the follow camera out, with a margin for eaves and overhangs (lake town). */
+  cam?: boolean;
 }
 
 /** Bilinear lookup into the precomputed terrain grid (much faster than re-sampling noise). */

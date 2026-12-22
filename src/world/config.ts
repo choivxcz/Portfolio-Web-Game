@@ -142,9 +142,15 @@ export const STREAM: Vec2[] = [
 ];
 export const WATER_LEVEL = 0;
 
-/** Island in the lake carrying the walled lake town, and the long bridge out to it. */
-export const ISLAND = { x: 60, z: -86, r: 20, h: 3.4 };
-export const CITY_BRIDGE = { from: [15.4, -73.6] as Vec2, to: [44, -82] as Vec2 };
+/**
+ * Island in the middle of the lake carrying the walled lake town: a raised mound so its
+ * bridge runs nearly level from the village plateau (shore ~9.5 m) to the island (8 m).
+ */
+export const ISLAND = { x: 41, z: -100, r: 28, h: 8 };
+/** The town's walls, towers, gate and citadel are drawn at this scale; houses stay life-size. */
+export const TOWN_SCALE = 1.5;
+/** Walkable bridge from the village shore (`from`) to the island's level top (`to`), on a ~127° bearing. */
+export const CITY_BRIDGE = { from: [17.65, -68.59] as Vec2, to: [27.57, -81.93] as Vec2, width: 3.0 };
 
 /** Stone bridge where the Academy path crosses the stream. */
 export const BRIDGE = { x: 46.6, z: -32.6, angle: Math.atan2(3, 14), length: 15, width: 3.4, deck: 2.2 };

@@ -30,7 +30,7 @@ import "./scene/atmosphere";
 import { SKY, SUN_DIR, Sky } from "./scene/Sky";
 import { LandmarkModels, Landmarks } from "./scene/structures/Landmarks";
 import { StaticBatch } from "./scene/StaticBatch";
-import { LakeTown, LakeTownModels } from "./scene/structures/LakeTown";
+import { LakeTown, LakeTownModels, lakeTownColliders } from "./scene/structures/LakeTown";
 import { Ornaments } from "./scene/structures/Ornaments";
 import { ornamentColliders } from "./ornaments";
 import { Village } from "./scene/structures/Village";
@@ -75,7 +75,7 @@ function useWorldBuild(quality: Quality): Built | null {
       const plants = scatterPlants(terrain, trees, q.trees / 200);
       step(0.75, "Raising the ruins");
       await nextFrame();
-      const colliders = [...structureColliders(), ...ornamentColliders(), ...collidersFor(trees, rocks, plants.bushes)];
+      const colliders = [...structureColliders(), ...ornamentColliders(), ...lakeTownColliders(), ...collidersFor(trees, rocks, plants.bushes)];
       const heightTex = createHeightTexture(terrain);
       if (cancelled) return;
       step(0.88, "Lighting the sky");
